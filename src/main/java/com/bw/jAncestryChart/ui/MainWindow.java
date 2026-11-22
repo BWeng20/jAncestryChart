@@ -11,7 +11,7 @@ import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.TreeBuilder;
 import com.bw.jAncestryChart.layout.TreeLayout;
-import com.bw.jAncestryChart.layout.LineStyle;
+import com.bw.jAncestryChart.layout.Growth;
 import com.bw.jAncestryChart.layout.TreeMode;
 import com.bw.jAncestryChart.model.FamilyTree;
 import com.bw.jAncestryChart.model.GedcomModelBuilder;
@@ -31,7 +31,10 @@ import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -59,16 +62,29 @@ public final class MainWindow extends JFrame {
     private final SpinnerNumberModel coupleGapModel = new SpinnerNumberModel(12, 0, 100, 2);
     private final JSlider spacingSlider = new JSlider(percent(GenerationLayout.Settings.MIN_SPACING),
             percent(GenerationLayout.Settings.MAX_SPACING), 100);
+    private final JCheckBox boxesBox = new JCheckBox("Boxes", true);
     private final JCheckBox portraitsBox = new JCheckBox("Portraits", true);
     private final JCheckBox marriagesBox = new JCheckBox("Marriages", true);
-    private final JComboBox<LineStyle> lineStyleBox = new JComboBox<>(LineStyle.values());
     private final JLabel status = new JLabel(" ");
+    private final TreeOptionsDialog treeOptions;
     private final transient Action exportAction;
     private final transient Action findAction;
 
     private transient FamilyTree tree;
     private transient Person root;
     private transient Path currentFile;
+
+    /** What a chart is about: whose relatives, and which ones. */
+    private record Chart(Person root, TreeMode mode) {
+    }
+
+    private final transient ChartHistory<Chart> history = new ChartHistory<>();
+    private final transient Action backAction;
+    private final transient Action forwardAction;
+    /** The mode of the chart shown (while the mode box changes, it already shows the new one). */
+    private transient TreeMode shownMode;
+    /** Going back or forward sets the mode box; that must not count as a step of its own. */
+    private boolean restoring;
 
     private static final Map<String, Icon> icons = new HashMap<>();
 
@@ -117,6 +133,12 @@ public final class MainWindow extends JFrame {
         setAppIcon();
 
         setDefaultCloseOperation(EXIT_ON_CLOSE);
+        treeOptions = new TreeOptionsDialog(this, options.lineStyle(), options.lineWidth(), options.marriageLine(),
+                options.fillBranches(),
+                options.thickness(),
+                new Growth(options.sway(), options.irregularity(), options.collar(), options.foliage(),
+                options.shoots()),
+                options.shading(), options.bark(), this::rebuild, () -> canvas.setRenderOptions(renderOptions()));
         modeBox.setSelectedItem(options.mode());
         generationsModel.setValue(options.generations());
         compactModel.setValue(options.compactFrom());
@@ -125,23 +147,32 @@ public final class MainWindow extends JFrame {
         portraitsBox.setSelected(options.portraits());
         marriagesBox.setSelected(options.marriages());
         marriagesBox.setToolTipText("Show a marriage seal between the partners of each couple");
-        lineStyleBox.setSelectedItem(options.lineStyle());
-        lineStyleBox.setToolTipText("<html><b>Straight:</b> parents stand right above their child and move apart where<br>"
-                + "their own parents need the room.<br>"
-                + "<b>Bent:</b> married couples always touch and right-angled lines bend to reach them.<br>"
-                + "<b>Curved:</b> like Bent, with smooth, tree-like branches.</html>");
+        boxesBox.setSelected(options.boxes());
+        boxesBox.setToolTipText("Show the boxes of the people; switch off to see only the tree");
 
         Action openAction = action("Open GEDCOM…", KeyEvent.VK_O, e -> chooseFile());
         exportAction = action("Export PNG…", KeyEvent.VK_E, e -> exportPng());
         findAction = action("Find person…", KeyEvent.VK_F, e -> findPerson());
+        backAction = action("Back", 0, e -> goBack());
+        backAction.putValue(Action.SMALL_ICON, getIcon("back"));
+        backAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK));
+        forwardAction = action("Forward", 0, e -> goForward());
+        forwardAction.putValue(Action.SMALL_ICON, getIcon("forward"));
+        forwardAction.putValue(Action.ACCELERATOR_KEY,
+                KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.ALT_DOWN_MASK));
+        updateNavigation();
         Action fitAction = action("Fit to window", KeyEvent.VK_0, e -> canvas.fit());
+        Action treeOptionsAction = action("Tree options…", KeyEvent.VK_T, e -> treeOptions.showBeside(this));
+        treeOptionsAction.putValue(Action.SHORT_DESCRIPTION,
+                "Line style; for trunk lines filling, thickness, sway, irregular thickness, branch collars, "
+                        + "shading and bark");
         exportAction.setEnabled(false);
         findAction.setEnabled(false);
 
-        setJMenuBar(menuBar(openAction, fitAction));
+        setJMenuBar(menuBar(openAction, fitAction, treeOptionsAction));
         JPanel toolbars = new JPanel(new GridLayout(2, 1));
         toolbars.add(treeToolbar(openAction, fitAction));
-        toolbars.add(appearanceToolbar());
+        toolbars.add(appearanceToolbar(treeOptionsAction));
         add(toolbars, BorderLayout.NORTH);
         add(canvas, BorderLayout.CENTER);
         status.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
@@ -149,7 +180,14 @@ public final class MainWindow extends JFrame {
 
         rootButton.setToolTipText("Choose the person the chart is about (Ctrl+F)");
         rootButton.addActionListener(e -> findPerson());
-        modeBox.addActionListener(e -> rebuild());
+        modeBox.addActionListener(e -> {
+            if (!restoring) {
+                if (root != null && shownMode != null && shownMode != modeBox.getSelectedItem()) {
+                    history.leave(new Chart(root, shownMode));
+                }
+                rebuild(true);
+            }
+        });
         generationsModel.addChangeListener(e -> rebuild());
         compactModel.addChangeListener(e -> rebuild());
         coupleGapModel.addChangeListener(e -> rebuild());
@@ -160,8 +198,20 @@ public final class MainWindow extends JFrame {
         });
         portraitsBox.addActionListener(e -> rebuild());
         marriagesBox.addActionListener(e -> rebuild());
-        lineStyleBox.addActionListener(e -> rebuild());
+        boxesBox.addActionListener(e -> canvas.setRenderOptions(renderOptions()));
         canvas.setPersonClickHandler(this::setRoot);
+        canvas.setPersonMenu(person -> RelativesMenu.create(person, root, this::setRoot));
+        canvas.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                // the side buttons of a mouse, as in a web browser
+                if (e.getButton() == 4) {
+                    goBack();
+                } else if (e.getButton() == 5) {
+                    goForward();
+                }
+            }
+        });
 
         GedcomDropHandler drop = new GedcomDropHandler();
         setTransferHandler(drop);
@@ -181,7 +231,7 @@ public final class MainWindow extends JFrame {
 
     // ------------------------------------------------------------------ building the UI
 
-    private JMenuBar menuBar(Action openAction, Action fitAction) {
+    private JMenuBar menuBar(Action openAction, Action fitAction, Action treeOptionsAction) {
         JMenu file = new JMenu("File");
         file.setMnemonic(KeyEvent.VK_F);
         file.add(openAction);
@@ -190,8 +240,13 @@ public final class MainWindow extends JFrame {
         file.add(action("Exit", 0, e -> dispose()));
         JMenu view = new JMenu("View");
         view.setMnemonic(KeyEvent.VK_V);
+        view.add(backAction);
+        view.add(forwardAction);
+        view.addSeparator();
         view.add(findAction);
         view.add(fitAction);
+        view.addSeparator();
+        view.add(treeOptionsAction);
         JMenuBar bar = new JMenuBar();
         bar.add(file);
         bar.add(view);
@@ -203,6 +258,9 @@ public final class MainWindow extends JFrame {
         bar.setFloatable(false);
         bar.setBorder(BorderFactory.createEmptyBorder(3, 6, 1, 6));
         bar.add(openAction);
+        bar.addSeparator();
+        bar.add(backAction).setHideActionText(true);         // the icon alone; the tooltip tells where to
+        bar.add(forwardAction).setHideActionText(true);
         bar.addSeparator();
         bar.add(new JLabel("Chart of "));
         bar.add(rootButton);
@@ -221,7 +279,7 @@ public final class MainWindow extends JFrame {
         return bar;
     }
 
-    private JToolBar appearanceToolbar() {
+    private JToolBar appearanceToolbar(Action treeOptionsAction) {
         JToolBar bar = new JToolBar();
         bar.setFloatable(false);
         bar.setBorder(BorderFactory.createEmptyBorder(1, 6, 3, 6));
@@ -245,14 +303,11 @@ public final class MainWindow extends JFrame {
         bar.add(coupleGapLabel);
         bar.add(coupleGapSpinner);
         bar.addSeparator();
+        bar.add(boxesBox);
         bar.add(portraitsBox);
         bar.add(marriagesBox);
         bar.addSeparator();
-        JLabel lineStyleLabel = new JLabel("Lines ");
-        lineStyleLabel.setToolTipText(lineStyleBox.getToolTipText());
-        lineStyleBox.setMaximumSize(lineStyleBox.getPreferredSize());
-        bar.add(lineStyleLabel);
-        bar.add(lineStyleBox);
+        bar.add(treeOptionsAction);
         bar.add(Box.createHorizontalGlue());
         return bar;
     }
@@ -333,11 +388,12 @@ public final class MainWindow extends JFrame {
                     }
                     tree = loaded;
                     root = start;
+                    history.clear();
                     currentFile = file;
-                    setTitle("jFamilyTreeMaker – " + file.getFileName());
+                    setTitle("Ancestry Chart – " + file.getFileName());
                     exportAction.setEnabled(true);
                     findAction.setEnabled(true);
-                    rebuild();
+                    rebuild(true);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException e) {
@@ -348,11 +404,55 @@ public final class MainWindow extends JFrame {
         }.execute();
     }
 
+    /** Shows the chart of {@code person}; the chart shown so far can be gone back to. */
     private void setRoot(Person person) {
         if (person != null && person != root) {
+            if (root != null && shownMode != null) {
+                history.leave(new Chart(root, shownMode));
+            }
             root = person;
-            rebuild();
+            rebuild(true);
         }
+    }
+
+    private void goBack() {
+        if (root != null && shownMode != null) {
+            history.back(new Chart(root, shownMode)).ifPresent(this::show);
+        }
+    }
+
+    private void goForward() {
+        if (root != null && shownMode != null) {
+            history.forward(new Chart(root, shownMode)).ifPresent(this::show);
+        }
+    }
+
+    /** Shows a chart from the history. */
+    private void show(Chart chart) {
+        root = chart.root();
+        restoring = true;
+        try {
+            modeBox.setSelectedItem(chart.mode());
+        } finally {
+            restoring = false;
+        }
+        rebuild(true);
+    }
+
+    /** Enables Back and Forward, and tells in their tooltips which chart they lead to. */
+    private void updateNavigation() {
+        Chart previous = history.previous();
+        Chart next = history.next();
+        backAction.setEnabled(previous != null);
+        forwardAction.setEnabled(next != null);
+        backAction.putValue(Action.SHORT_DESCRIPTION,
+                (previous == null ? "Back" : "Back to " + describe(previous)) + " (Alt+←)");
+        forwardAction.putValue(Action.SHORT_DESCRIPTION,
+                (next == null ? "Forward" : "Forward to " + describe(next)) + " (Alt+→)");
+    }
+
+    private static String describe(Chart chart) {
+        return chart.mode() + " of " + chart.root().fullName();
     }
 
     private void findPerson() {
@@ -361,19 +461,33 @@ public final class MainWindow extends JFrame {
         }
     }
 
+    /** Lays the chart out again after a setting changed; the user's zoom and position are kept. */
     private void rebuild() {
+        rebuild(false);
+    }
+
+    /**
+     * Lays the chart out again.
+     *
+     * @param newChart another file, root person or mode: the chart is fitted to the window; otherwise
+     *                 only settings changed and a view the user has zoomed or moved is kept
+     */
+    private void rebuild(boolean newChart) {
+        updateNavigation();
         if (tree == null || root == null) {
             return;
         }
         TreeMode mode = (TreeMode) modeBox.getSelectedItem();
+        shownMode = mode;
         int generations = generationsModel.getNumber().intValue();
         GenerationLayout.Settings settings = new GenerationLayout.Settings(portraitsBox.isSelected(),
                 marriagesBox.isSelected(), spacingSlider.getValue() / 100.0, compactModel.getNumber().intValue(),
-                (LineStyle) lineStyleBox.getSelectedItem(), coupleGapModel.getNumber().doubleValue());
+                treeOptions.lineStyle(), coupleGapModel.getNumber().doubleValue(), treeOptions.thickness(),
+                treeOptions.lineWidth(), treeOptions.growth());
         BranchNode nodes = new TreeBuilder().build(root, mode, generations);
         TreeLayout layout = new GenerationLayout(settings).layout(nodes, mode);
-        canvas.setPortraits(portraitsBox.isSelected());
-        canvas.showLayout(layout);
+        canvas.setRenderOptions(renderOptions());
+        canvas.showLayout(layout, !newChart);
         rootButton.setText(root.fullName() + "  ▾");
         updateStatus(layout);
     }
@@ -428,13 +542,13 @@ public final class MainWindow extends JFrame {
             return;
         }
         Path out = target;
-        boolean showPortraits = portraitsBox.isSelected();
+        TreeRenderer.Options renderOptions = renderOptions();
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         status.setText("Exporting " + out.getFileName() + " …");
         new SwingWorker<BufferedImage, Void>() {
             @Override
             protected BufferedImage doInBackground() throws IOException {
-                return TreeExporter.writePng(layout, portraits, scale, showPortraits, out);
+                return TreeExporter.writePng(layout, portraits, scale, renderOptions, out);
             }
 
             @Override
@@ -453,22 +567,28 @@ public final class MainWindow extends JFrame {
         }.execute();
     }
 
-    /** Asks for the width of the PNG (the height follows from the proportions); 0 if cancelled. */
+    /**
+     * Asks for the width of the PNG (the height follows from the proportions), at most as wide as an image
+     * the renderer can produce ({@link TreeRenderer#maxScale}); 0 if cancelled.
+     */
     private double askExportScale(TreeLayout layout) {
-        java.awt.geom.Rectangle2D b = layout.bounds();
-        int natural = (int) Math.ceil(b.getWidth());
-        SpinnerNumberModel widthModel = new SpinnerNumberModel(
-                Math.min(20_000, (int) Math.round(natural * EXPORT_SCALE)), 1, 20_000, 100);
+        double chartWidth = layout.bounds().getWidth();
+        Dimension largest = TreeRenderer.imageSize(layout, TreeRenderer.maxScale(layout));
+        int preferred = TreeRenderer.imageSize(layout, EXPORT_SCALE).width;
+        SpinnerNumberModel widthModel = new SpinnerNumberModel(Math.min(largest.width, preferred), 1,
+                largest.width, 100);
         JLabel heightLabel = new JLabel();
-        Runnable update = () -> heightLabel.setText(
-                (int) Math.ceil(widthModel.getNumber().doubleValue() / b.getWidth() * b.getHeight()) + " px");
+        Runnable update = () -> heightLabel.setText(TreeRenderer.imageSize(layout,
+                widthModel.getNumber().doubleValue() / chartWidth).height + " px");
         update.run();
         widthModel.addChangeListener(e -> update.run());
-        JPanel panel = new JPanel(new java.awt.GridLayout(2, 2, 8, 4));
+        JPanel panel = new JPanel(new java.awt.GridLayout(3, 2, 8, 4));
         panel.add(new JLabel("Width (px):"));
         panel.add(new JSpinner(widthModel));
         panel.add(new JLabel("Height (px):"));
         panel.add(heightLabel);
+        panel.add(new JLabel("Largest possible:"));
+        panel.add(new JLabel(largest.width + " × " + largest.height + " px"));
         if (JOptionPane.showConfirmDialog(this, panel, "Image size", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
             return 0;
@@ -476,8 +596,13 @@ public final class MainWindow extends JFrame {
         return TreeExporter.scaleFor(layout, widthModel.getNumber().intValue(), 0, EXPORT_SCALE);
     }
 
+    private TreeRenderer.Options renderOptions() {
+        return new TreeRenderer.Options(portraitsBox.isSelected(), treeOptions.fill(), boxesBox.isSelected(),
+                treeOptions.shading(), treeOptions.bark(), treeOptions.marriageLine());
+    }
+
     private void showError(String message) {
-        JOptionPane.showMessageDialog(this, message, "jFamilyTreeMaker", JOptionPane.ERROR_MESSAGE);
+        JOptionPane.showMessageDialog(this, message, "Ancestry Chart", JOptionPane.ERROR_MESSAGE);
     }
 
     private static String escape(String s) {

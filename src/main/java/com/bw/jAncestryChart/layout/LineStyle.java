@@ -12,7 +12,13 @@ public enum LineStyle {
     /** Married parents always stand close together; right-angled lines bend to reach them. */
     BENT("Bent"),
     /** Like {@link #BENT}, but the lines are smooth, tree-like branches. */
-    CURVED("Curved");
+    CURVED("Curved"),
+    /**
+     * Like {@link #BENT}, but the links are wood: every bough is a trunk grown along its own spline from the
+     * child to the parent; the boughs of a child share their trunk and part gradually, and they get thinner
+     * towards the outer generations (see {@link WoodenTree} and {@link TrunkShapes}).
+     */
+    TRUNK("Trunk");
 
     private final String label;
 
@@ -30,6 +36,11 @@ public enum LineStyle {
         return this == CURVED;
     }
 
+    /** {@code true} if the links are closed branch outlines (to be filled) instead of lines. */
+    public boolean filled() {
+        return this == TRUNK;
+    }
+
     public static LineStyle parse(String text) {
         String t = text.trim().toLowerCase(Locale.ROOT);
         for (LineStyle s : values()) {
@@ -37,7 +48,7 @@ public enum LineStyle {
                 return s;
             }
         }
-        throw new IllegalArgumentException("Unknown line style '" + text + "' (use straight, bent or curved)");
+        throw new IllegalArgumentException("Unknown line style '" + text + "' (use straight, bent, curved or trunk)");
     }
 
     @Override

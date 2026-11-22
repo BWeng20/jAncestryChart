@@ -3,14 +3,16 @@ package com.bw.jAncestryChart.render;
 import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.Couple;
 import com.bw.jAncestryChart.layout.LabelGeometry;
+import com.bw.jAncestryChart.layout.Leaf;
+import com.bw.jAncestryChart.layout.Limb;
 import com.bw.jAncestryChart.layout.TreeLayout;
-import com.bw.jAncestryChart.layout.TreeMode;
 import com.bw.jAncestryChart.model.Family;
 import com.bw.jAncestryChart.model.Person;
 import com.bw.jAncestryChart.model.Sex;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
@@ -32,12 +34,66 @@ import java.util.List;
  */
 public final class TreeRenderer {
 
-    /** @param portraits draw portraits on the boxes */
-    public record Options(boolean portraits) {
+    /**
+     * @param portraits    draw portraits on the boxes
+     * @param fillBranches trunk lines: fill the branches with wood
+     *                     (otherwise only their outlines are drawn)
+     * @param boxes        draw the boxes of the people with everything that belongs to them (marriage seals,
+     *                     partner connectors, buds); without them only the tree itself is drawn
+     * @param shading      trunk lines with filling: how strongly the wood is shaded round (0 to 1)
+     * @param bark         trunk lines with filling: how strongly lines of bark show on the wood (0 to 1)
+     * @param marriageLine width in pixels of the lines between partners standing apart (and of the bracket
+     *                     to a partner further out), from {@value #MIN_MARRIAGE_LINE} to {@value #MAX_MARRIAGE_LINE}
+     */
+    public record Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
+                          double marriageLine) {
+
+        public static final double DEFAULT_SHADING = 0.6;
+        public static final double DEFAULT_BARK = 0.35;
+        public static final double DEFAULT_MARRIAGE_LINE = 1.6;
+        public static final double MIN_MARRIAGE_LINE = 0.5;
+        public static final double MAX_MARRIAGE_LINE = 8;
+
+        public Options {
+            shading = Double.isNaN(shading) ? DEFAULT_SHADING : Math.max(0, Math.min(1, shading));
+            bark = Double.isNaN(bark) ? DEFAULT_BARK : Math.max(0, Math.min(1, bark));
+            marriageLine = Double.isNaN(marriageLine) ? DEFAULT_MARRIAGE_LINE
+                    : Math.max(MIN_MARRIAGE_LINE, Math.min(MAX_MARRIAGE_LINE, marriageLine));
+        }
+
+        /** With the marriage lines as wide as usual. */
+        public Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark) {
+            this(portraits, fillBranches, boxes, shading, bark, DEFAULT_MARRIAGE_LINE);
+        }
+
+        public static Options defaults() {
+            return new Options(true, true, true, DEFAULT_SHADING, DEFAULT_BARK, DEFAULT_MARRIAGE_LINE);
+        }
+
+        public Options withSurface(double shadingValue, double barkValue) {
+            return new Options(portraits, fillBranches, boxes, shadingValue, barkValue, marriageLine);
+        }
+
+        public Options withMarriageLine(double value) {
+            return new Options(portraits, fillBranches, boxes, shading, bark, value);
+        }
     }
 
     private static final Color BACKGROUND = new Color(0xF7F3EA);
     private static final Color LINK = new Color(0x8A7A66);
+    private static final Color WOOD = new Color(0x8C6B4A);
+    private static final Color BARK = new Color(0x5E4630);
+    private static final Color WOOD_LIGHT = new Color(0xC9A57A);
+    private static final Color WOOD_DARK = new Color(0x4A3423);
+    private static final Color LEAF_LIGHT = new Color(0x93B85A);
+    private static final Color LEAF_DARK = new Color(0x4C7A2E);
+    private static final Color LEAF_EDGE = new Color(0x3B5E24);
+    /** The shortest leaf (chart units); leaves are left out when even the longest would be tiny. */
+    private static final double LEAF_MIN_LENGTH = 6;
+    /** Strips across a limb for its shading. */
+    private static final int SHADING_BANDS = 7;
+    /** Bark only on limbs at least this wide (half-width, in chart units). */
+    private static final double BARK_MIN_HALF = 3;
     private static final Color LABEL_TOP = new Color(0xFFFDF7);
     private static final Color LABEL_BOTTOM = new Color(0xF4ECD8);
     private static final Color ROOT_TOP = new Color(0xFFF6DC);
@@ -79,17 +135,20 @@ public final class TreeRenderer {
 
     /** Paints the chart in world coordinates (the caller sets up the transform). */
     public void paint(Graphics2D g, TreeLayout layout, Options options, BranchNode highlighted) {
-        g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.setColor(LINK);
-        for (Path2D link : layout.links()) {
-            g.draw(link);
+        if (layout.lineStyle().filled()) {
+            paintBranches(g, layout, options);
+        } else {
+            g.setColor(LINK);                  // the lines are already outlined: one shape for the whole tree
+            g.fill(layout.treeShape());
+        }
+        if (!options.boxes()) {
+            return;                            // only the tree
         }
         for (Couple c : layout.couples()) {
-            paintCoupleConnector(g, c);
+            paintCoupleConnector(g, c, (float) options.marriageLine());
         }
-        boolean budBelow = layout.mode() == TreeMode.DESCENDANTS;
         for (BranchNode n : layout.nodes()) {
-            paintLabel(g, n, n == highlighted, options.portraits(), budBelow);
+            paintLabel(g, n, n == highlighted, options.portraits());
         }
         for (Couple c : layout.couples()) {
             if (c.hasSeal()) {
@@ -98,13 +157,185 @@ public final class TreeRenderer {
         }
     }
 
-    /** Renders the whole chart into an image, reducing the scale if the image would become too large. */
+    /**
+     * Trunk line style: the whole tree as one wooden silhouette, filled with wood and edged with bark, or
+     * (without filling) only outlined, a little stronger so that it still reads as wood.
+     *
+     * <p>The silhouette is not merged (that is slow for a large tree): first every limb's outline is drawn
+     * in bark, then every limb is filled with wood (or, without filling, with the background). The fills
+     * cover the edges inside the tree, so only the tree's outer edge stays visible, exactly as if the
+     * merged shape had been edged.
+     */
+    private void paintBranches(Graphics2D g, TreeLayout layout, Options options) {
+        boolean fill = options.fillBranches();
+        List<Limb> back = new ArrayList<>();
+        List<Limb> front = new ArrayList<>();
+        for (Limb limb : layout.limbs()) {
+            (limb.inFront() ? front : back).add(limb);
+        }
+        // the wood first, then the twigs of the crowns in front of it (where a crown reaches over a bough,
+        // its twigs show like its leaves), then the leaves
+        paintWood(g, back, options);
+        paintWood(g, front, options);
+        paintLeaves(g, layout.leaves(), fill);
+    }
+
+    /** Outlines, filling, shading and bark of a group of limbs, which together show as one shape. */
+    private static void paintWood(Graphics2D g, List<Limb> limbs, Options options) {
+        // limbs growing out of other wood (big branches) are not painted inside it: they end along its edge
+        java.awt.geom.Area inside = new java.awt.geom.Area();
+        for (Limb limb : limbs) {
+            if (limb.inside() != null) {
+                inside.add(new java.awt.geom.Area(limb.inside()));
+            }
+        }
+        Shape clip = g.getClip();
+        if (!inside.isEmpty()) {
+            java.awt.geom.Area visible = new java.awt.geom.Area(clip != null ? clip
+                    : new java.awt.geom.Rectangle2D.Double(-1e7, -1e7, 2e7, 2e7));
+            visible.subtract(inside);
+            g.setClip(visible);
+        }
+        paintWoodLayers(g, limbs, options);
+        g.setClip(clip);
+    }
+
+    private static void paintWoodLayers(Graphics2D g, List<Limb> limbs, Options options) {
+        boolean fill = options.fillBranches();
+        g.setStroke(new BasicStroke(fill ? 1.4f : 2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setColor(BARK);
+        for (Limb limb : limbs) {
+            g.draw(limb.stroke());
+        }
+        g.setColor(fill ? WOOD : BACKGROUND);
+        for (Limb limb : limbs) {
+            g.fill(limb.outline());
+        }
+        if (fill) {
+            double scale = Math.sqrt(Math.abs(g.getTransform().getDeterminant()));
+            if (options.shading() > 0) {
+                paintShading(g, limbs, options.shading(), scale);
+            }
+            if (options.bark() > 0) {
+                paintBark(g, limbs, options.bark(), scale);
+            }
+        }
+    }
+
+    /**
+     * The leaves of the crowns: filled in shades of green with a darker edge and a lighter midrib (or,
+     * without filling, only outlined). Leaves smaller than about a pixel are left out.
+     */
+    private static void paintLeaves(Graphics2D g, List<Leaf> leaves, boolean fill) {
+        if (leaves.isEmpty()) {
+            return;
+        }
+        double scale = Math.sqrt(Math.abs(g.getTransform().getDeterminant()));
+        if (LEAF_MIN_LENGTH * scale < 1.5) {
+            return;
+        }
+        BasicStroke edge = new BasicStroke(fill ? 0.5f : 0.9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+        BasicStroke rib = new BasicStroke(0.45f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+        for (Leaf leaf : leaves) {
+            if (fill) {
+                g.setColor(mix(LEAF_LIGHT, LEAF_DARK, leaf.tone()));
+                g.fill(leaf.shape());
+                g.setStroke(rib);
+                g.setColor(mix(LEAF_LIGHT, LEAF_DARK, leaf.tone() * 0.4));
+                g.draw(leaf.midrib());
+            }
+            g.setStroke(edge);
+            g.setColor(LEAF_EDGE);
+            g.draw(leaf.shape());
+        }
+    }
+
+    /**
+     * Shades the wood round, lit from the left: every limb in strips from light (left) to dark (right).
+     * Thin limbs are painted first, so where a bough leaves a thicker one it seems to grow from behind it;
+     * limbs thinner than about a pixel are left out.
+     */
+    private static void paintShading(Graphics2D g, List<Limb> limbs, double amount, double scale) {
+        List<Limb> thinFirst = new ArrayList<>(limbs);
+        thinFirst.sort(java.util.Comparator.comparingDouble(Limb::maxHalfWidth));
+        Color[] colours = new Color[SHADING_BANDS];
+        for (int k = 0; k < SHADING_BANDS; k++) {
+            double centre = -1 + (2.0 * k + 1) / SHADING_BANDS;          // -1 left edge, 1 right edge
+            double light = -Math.sin(centre * Math.PI / 2);                // 1 lit, -1 in shadow
+            colours[k] = light >= 0 ? mix(WOOD, WOOD_LIGHT, light * amount)
+                    : mix(WOOD, WOOD_DARK, -light * amount);
+        }
+        for (Limb limb : thinFirst) {
+            if (limb.maxHalfWidth() * scale < 1.2) {
+                continue;
+            }
+            Path2D[] bands = limb.bands(SHADING_BANDS);
+            for (int k = 0; k < SHADING_BANDS; k++) {
+                g.setColor(colours[k]);
+                g.fill(bands[k]);
+            }
+        }
+    }
+
+    /** Thin dashed lines of bark along the thicker limbs. */
+    private static void paintBark(Graphics2D g, List<Limb> limbs, double amount, double scale) {
+        if (BARK_MIN_HALF * scale < 2) {
+            return;                                    // too small to be seen
+        }
+        g.setColor(new Color(BARK.getRed(), BARK.getGreen(), BARK.getBlue(), (int) Math.round(170 * amount)));
+        for (Limb limb : limbs) {
+            if (limb.maxHalfWidth() < BARK_MIN_HALF) {
+                continue;
+            }
+            java.util.Random random = new java.util.Random(limb.seed());
+            for (Path2D line : limb.barkLines(BARK_MIN_HALF)) {
+                float[] dash = {(float) (6 + random.nextDouble() * 10), (float) (2 + random.nextDouble() * 4),
+                        (float) (3 + random.nextDouble() * 6), (float) (2 + random.nextDouble() * 3)};
+                g.setStroke(new BasicStroke(0.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10, dash,
+                        (float) (random.nextDouble() * 20)));
+                g.draw(line);
+            }
+        }
+    }
+
+    /** {@code a} moved towards {@code b} by {@code t} (0 to 1). */
+    private static Color mix(Color a, Color b, double t) {
+        double u = Math.max(0, Math.min(1, t));
+        return new Color((int) Math.round(a.getRed() + (b.getRed() - a.getRed()) * u),
+                (int) Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * u),
+                (int) Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * u));
+    }
+
+    /** Largest image rendered, in pixels (about 200 MB of memory). */
+    public static final double MAX_PIXELS = 50_000_000;
+    /** Largest width or height of a rendered image, in pixels. */
+    public static final double MAX_SIDE = 20_000;
+
+    /** The largest scale at which the chart still fits into {@link #MAX_PIXELS} and {@link #MAX_SIDE}. */
+    public static double maxScale(TreeLayout layout) {
+        Rectangle2D b = layout.bounds();
+        return Math.min(Math.sqrt(MAX_PIXELS / (b.getWidth() * b.getHeight())),
+                MAX_SIDE / Math.max(b.getWidth(), b.getHeight()));
+    }
+
+    /** Size in pixels of the chart rendered at {@code scale} (not limited by {@link #maxScale}). */
+    public static Dimension imageSize(TreeLayout layout, double scale) {
+        Rectangle2D b = layout.bounds();
+        // a hair below the next pixel counts as this pixel: width 2000 / chart width * chart width is not 2001
+        return new Dimension(Math.max(1, (int) Math.ceil(b.getWidth() * scale - 1e-6)),
+                Math.max(1, (int) Math.ceil(b.getHeight() * scale - 1e-6)));
+    }
+
+    /**
+     * Renders the whole chart into an image, reducing the scale to {@link #maxScale} if the image would
+     * become too large.
+     */
     public BufferedImage renderImage(TreeLayout layout, double scale, Options options) {
         Rectangle2D b = layout.bounds();
-        double s = Math.min(scale, Math.sqrt(50_000_000 / (b.getWidth() * b.getHeight())));
-        s = Math.min(s, 20_000 / Math.max(b.getWidth(), b.getHeight()));
-        int w = Math.max(1, (int) Math.ceil(b.getWidth() * s));
-        int h = Math.max(1, (int) Math.ceil(b.getHeight() * s));
+        double s = Math.min(scale, maxScale(layout));
+        Dimension size = imageSize(layout, s);
+        int w = size.width;
+        int h = size.height;
         BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         try {
@@ -121,8 +352,7 @@ public final class TreeRenderer {
 
     // ------------------------------------------------------------------ boxes
 
-    private void paintLabel(Graphics2D g, BranchNode node, boolean highlighted, boolean showPortraits,
-                            boolean budBelow) {
+    private void paintLabel(Graphics2D g, BranchNode node, boolean highlighted, boolean showPortraits) {
         Person person = node.person();
         Graphics2D g2 = (Graphics2D) g.create();
         try {
@@ -155,7 +385,7 @@ public final class TreeRenderer {
             if (node.isNarrow()) {
                 paintNarrowContent(g2, person, w, top, slot, frame);
                 if (node.isTruncated()) {
-                    paintBud(g2, budBelow ? top + h + 13 : top - (slot ? LabelGeometry.PORTRAIT_OUT : 0));
+                    paintBud(g2, top - (slot ? LabelGeometry.PORTRAIT_OUT : 0));
                 }
                 return;
             }
@@ -179,7 +409,7 @@ public final class TreeRenderer {
 
             if (node.isTruncated()) {
                 double out = slot ? LabelGeometry.PORTRAIT_OUT : 0;
-                paintBud(g2, budBelow ? top + h + out + 13 : top - out);
+                paintBud(g2, top - out);
             }
         } finally {
             g2.dispose();
@@ -313,11 +543,14 @@ public final class TreeRenderer {
 
     // ------------------------------------------------------------------ couples
 
-    /** The line joining two partners, from the edge of one box to the edge of the other (none if they touch). */
-    private static void paintCoupleConnector(Graphics2D g, Couple c) {
+    /**
+     * The line joining two partners, from the edge of one box to the edge of the other (none if they touch),
+     * or the bracket over a partner to one further out; {@code width} in pixels.
+     */
+    private static void paintCoupleConnector(Graphics2D g, Couple c, float width) {
         if (c.bracket() != null) {
             g.setColor(c.hasSeal() ? GOLD : LINK);
-            g.setStroke(new BasicStroke(c.hasSeal() ? 1.6f : 1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.draw(c.bracket());
             return;
         }
@@ -327,7 +560,7 @@ public final class TreeRenderer {
             return;
         }
         g.setColor(c.hasSeal() ? GOLD : LINK);
-        g.setStroke(new BasicStroke(c.hasSeal() ? 1.6f : 1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Line2D.Double(from, c.y(), to, c.y()));
     }
 

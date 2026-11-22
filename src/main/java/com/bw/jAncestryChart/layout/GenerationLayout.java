@@ -2,7 +2,12 @@ package com.bw.jAncestryChart.layout;
 
 import com.bw.jAncestryChart.model.Family;
 
+import java.awt.BasicStroke;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
 import java.awt.geom.Path2D;
+import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,11 +16,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Places the people of a {@link BranchNode} tree in generation rows: every generation is one row, and
- * partners stand side by side in the same row with their marriage between them. Ancestors grow upwards
- * from the root, descendants downwards.
+ * partners stand side by side in the same row with their marriage between them. Ancestors and
+ * descendants both grow upwards from the root: a descendant chart is laid out growing downwards and then
+ * turned upside down (the boxes' contents stay upright, and seals stay at the lower edge of couples).
  *
  * <ol>
  *   <li>Each person forms a <em>row group</em> with their partner boxes: the first partner to the right,
@@ -35,7 +42,8 @@ import java.util.Objects;
  *       the child may sit anywhere along that connector, as close as possible to the middle of the
  *       child's own ancestors. With the other line styles married parents always stand close and centred
  *       between the spots right above their own parents; the lines bend to reach them. In a descendant
- *       chart the children of each couple are centred under that couple's seal.</li>
+ *       chart the children of each couple are centred under that couple's seal (above it, once the chart
+ *       is turned upright).</li>
  *   <li>Rows are stacked with a fixed gap; lines lead from each couple (or single parent) to the
  *       children.</li>
  * </ol>
@@ -53,49 +61,77 @@ public final class GenerationLayout {
      *                      room; otherwise married parents always stand close and the lines bend (or curve)
      * @param coupleGap     gap between the wide boxes of a married couple, from 0 (touching) to
      *                      {@value #MAX_COUPLE_GAP}; narrow boxes always touch
+     * @param thickness     trunk lines: factor for the width of the branches, from
+     *                      {@value #MIN_THICKNESS} to {@value #MAX_THICKNESS} (1 = normal)
+     * @param lineWidth     the other line styles: width of the lines in pixels, from {@value #MIN_LINE_WIDTH}
+     *                      to {@value #MAX_LINE_WIDTH}
+     * @param growth        trunk lines: how naturally the wood grows (sway, irregular thickness, collars)
      */
     public record Settings(boolean portraits, boolean marriages, double spacing, int compactFrom,
-                           LineStyle lineStyle, double coupleGap) {
+                           LineStyle lineStyle, double coupleGap, double thickness, double lineWidth,
+                           Growth growth) {
 
         public static final double MIN_SPACING = 0.5;
         public static final double MAX_SPACING = 3;
         public static final int DEFAULT_COMPACT_FROM = 4;
         public static final double DEFAULT_COUPLE_GAP = 12;
         public static final double MAX_COUPLE_GAP = 100;
+        public static final double MIN_THICKNESS = 0.25;
+        public static final double MAX_THICKNESS = 4;
+        public static final double DEFAULT_LINE_WIDTH = 1.5;
+        public static final double MIN_LINE_WIDTH = 0.5;
+        public static final double MAX_LINE_WIDTH = 8;
 
         public Settings {
             spacing = Double.isNaN(spacing) ? 1 : Math.max(MIN_SPACING, Math.min(MAX_SPACING, spacing));
             compactFrom = Math.max(1, compactFrom);
             lineStyle = lineStyle == null ? LineStyle.STRAIGHT : lineStyle;
             coupleGap = Double.isNaN(coupleGap) ? DEFAULT_COUPLE_GAP : Math.max(0, Math.min(MAX_COUPLE_GAP, coupleGap));
+            thickness = Double.isNaN(thickness) ? 1 : Math.max(MIN_THICKNESS, Math.min(MAX_THICKNESS, thickness));
+            lineWidth = Double.isNaN(lineWidth) ? DEFAULT_LINE_WIDTH
+                    : Math.max(MIN_LINE_WIDTH, Math.min(MAX_LINE_WIDTH, lineWidth));
+            growth = growth == null ? Growth.defaults() : growth;
         }
 
         public static Settings defaults() {
-            return new Settings(true, true, 1, DEFAULT_COMPACT_FROM, LineStyle.STRAIGHT, DEFAULT_COUPLE_GAP);
+            return new Settings(true, true, 1, DEFAULT_COMPACT_FROM, LineStyle.STRAIGHT, DEFAULT_COUPLE_GAP, 1,
+                    DEFAULT_LINE_WIDTH, Growth.defaults());
         }
 
         public Settings withPortraits(boolean value) {
-            return new Settings(value, marriages, spacing, compactFrom, lineStyle, coupleGap);
+            return new Settings(value, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth);
         }
 
         public Settings withMarriages(boolean value) {
-            return new Settings(portraits, value, spacing, compactFrom, lineStyle, coupleGap);
+            return new Settings(portraits, value, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth);
         }
 
         public Settings withSpacing(double value) {
-            return new Settings(portraits, marriages, value, compactFrom, lineStyle, coupleGap);
+            return new Settings(portraits, marriages, value, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth);
         }
 
         public Settings withCompactFrom(int value) {
-            return new Settings(portraits, marriages, spacing, value, lineStyle, coupleGap);
+            return new Settings(portraits, marriages, spacing, value, lineStyle, coupleGap, thickness, lineWidth, growth);
         }
 
         public Settings withLineStyle(LineStyle value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, value, coupleGap);
+            return new Settings(portraits, marriages, spacing, compactFrom, value, coupleGap, thickness, lineWidth, growth);
         }
 
         public Settings withCoupleGap(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, value);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, value, thickness, lineWidth, growth);
+        }
+
+        public Settings withThickness(double value) {
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, value, lineWidth, growth);
+        }
+
+        public Settings withLineWidth(double value) {
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, value, growth);
+        }
+
+        public Settings withGrowth(Growth value) {
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, value);
         }
     }
 
@@ -170,19 +206,65 @@ public final class GenerationLayout {
         }
 
         List<Path2D> links = new ArrayList<>();
+        List<Limb> limbs = new ArrayList<>();
+        List<Shape> connectors = new ArrayList<>();
+        List<Leaf> leaves = new ArrayList<>();
+        WoodenTree wood = new WoodenTree(settings.thickness(), settings.growth(), nodes);
         for (BranchNode n : nodes) {
             if (n.outer.isEmpty()) {
                 continue;
             }
             double mid = r.between(n.generation());
-            if (mode == TreeMode.ANCESTORS) {
+            if (settings.lineStyle().filled()) {
+                if (mode == TreeMode.ANCESTORS) {
+                    wood.ancestors(n, links, limbs, leaves);
+                } else {
+                    wood.descendants(n, byPartner, links, limbs, connectors, leaves);
+                }
+            } else if (mode == TreeMode.ANCESTORS) {
                 links.add(ancestorLink(n, byChild.get(n), mid, settings.lineStyle().curved()));
             } else {
                 links.addAll(descendantLinks(n, byPartner, mid, settings.lineStyle().curved()));
             }
         }
 
-        Rectangle2D bounds = root.collisionBounds();
+        if (settings.lineStyle().filled()) {
+            wood.growCrowns(limbs, leaves);
+        }
+        Supplier<Path2D> treeShape;
+        if (settings.lineStyle().filled()) {
+            // shoots decorate the free space inside the chart (they do not make it bigger)
+            Rectangle2D b = bounds(nodes, couples, limbs, leaves);
+            Rectangle2D area = new Rectangle2D.Double(b.getX() - 24, b.getY() - 24, b.getWidth() + 48,
+                    b.getHeight() + 48);
+            Shoots.grow(settings.growth().shoots(), settings.growth().foliage(), mode == TreeMode.ANCESTORS ? -1 : 1,
+                    area, nodes, couples, wood.boughs(), limbs, leaves);
+        }
+        if (mode == TreeMode.DESCENDANTS) {
+            // descendants are laid out growing downwards; turned upside down they grow up from the root
+            // like a tree (the contents of the boxes stay upright)
+            mirror(nodes, couples, links, limbs, leaves);
+        }
+        Rectangle2D bounds = bounds(nodes, couples, limbs, leaves);
+        if (settings.lineStyle().filled()) {
+            // the wood is painted limb by limb; merging it is slow and only done if someone asks for it
+            treeShape = () -> silhouette(limbs.stream().map(l -> (Shape) l.outline()).toList(), true, 0);
+        } else {
+            Path2D lines = silhouette(new ArrayList<>(links), false, settings.lineWidth());
+            bounds.add(lines.getBounds2D());
+            treeShape = () -> lines;
+        }
+        double pad = 30;
+        bounds.setRect(bounds.getX() - pad, bounds.getY() - pad, bounds.getWidth() + 2 * pad,
+                bounds.getHeight() + 2 * pad);
+        return new TreeLayout(root, mode, nodes, couples, links, bounds, rows.size() - 1, settings.marriages(),
+                settings.lineStyle(), treeShape, limbs, leaves);
+    }
+
+    /** The area taken by the boxes, seals, brackets, wood and leaves. */
+    private static Rectangle2D bounds(List<BranchNode> nodes, List<Couple> couples, List<Limb> limbs,
+                                      List<Leaf> leaves) {
+        Rectangle2D bounds = nodes.get(0).collisionBounds();
         for (BranchNode n : nodes) {
             bounds.add(n.collisionBounds());
         }
@@ -194,13 +276,37 @@ public final class GenerationLayout {
                 bounds.add(c.bracket().getBounds2D());
             }
         }
-        for (Path2D link : links) {
-            bounds.add(link.getBounds2D());
+        for (Limb limb : limbs) {
+            bounds.add(limb.outline().getBounds2D());
         }
-        double pad = 30;
-        bounds.setRect(bounds.getX() - pad, bounds.getY() - pad, bounds.getWidth() + 2 * pad,
-                bounds.getHeight() + 2 * pad);
-        return new TreeLayout(root, mode, nodes, couples, links, bounds, rows.size() - 1, settings.marriages());
+        for (Leaf leaf : leaves) {
+            bounds.add(leaf.shape().getBounds2D());
+        }
+        return bounds;
+    }
+
+    /**
+     * Turns a chart upside down (y to -y), in place. The boxes keep their shape (their contents stay upright,
+     * portraits on top), and the seal of partners standing close stays at their lower edge: the line to their
+     * children rises from it behind the boxes (see {@link #descendantLinks}).
+     */
+    private static void mirror(List<BranchNode> nodes, List<Couple> couples, List<Path2D> links, List<Limb> limbs,
+                               List<Leaf> leaves) {
+        for (BranchNode n : nodes) {
+            n.y = 0.0 - n.y;                    // not -0.0 for the root's row
+        }
+        AffineTransform flip = AffineTransform.getScaleInstance(1, -1);
+        couples.replaceAll(c -> new Couple(c.family(), c.first(), c.second(), c.x(),
+                c.glued() ? lowerEdge(c) : -c.y(), c.sealWidth(), c.glued(),
+                c.bracket() == null ? null : new Path2D.Double(c.bracket(), flip)));
+        links.replaceAll(l -> new Path2D.Double(l, flip));
+        limbs.replaceAll(Limb::mirrored);
+        leaves.replaceAll(Leaf::mirrored);
+    }
+
+    /** Where the seal of partners standing close sits: in the middle of their lower edge (of the lower box). */
+    private static double lowerEdge(Couple c) {
+        return c.first().y + Math.min(c.first().height, c.second().height) / 2;
     }
 
     // ------------------------------------------------------------------ couples
@@ -805,10 +911,14 @@ public final class GenerationLayout {
             Couple couple = coupleWith(n, e.getKey(), byPartner);
             double sx = couple != null ? couple.x() : n.x;
             double sy = couple != null ? couple.y() : n.y + n.height / 2;
+            // the chart is turned upside down later (see mirror), but the seal of partners standing close
+            // stays at their lower edge: the line starts there and runs behind (or between) the boxes
+            double seal = couple != null && couple.glued() ? 2 * n.y - sy : sy;
             if (curved) {
                 Path2D.Double p = new Path2D.Double();
                 for (BranchNode c : e.getValue()) {
-                    p.moveTo(sx, sy);
+                    p.moveTo(sx, seal);
+                    p.lineTo(sx, sy);
                     branch(p, sx, sy, c.x, c.y - c.height / 2);
                 }
                 links.add(p);
@@ -823,7 +933,7 @@ public final class GenerationLayout {
                 to = Math.max(to, c.x);
             }
             Path2D.Double p = new Path2D.Double();
-            p.moveTo(sx, sy);
+            p.moveTo(sx, seal);
             p.lineTo(sx, bus);
             p.moveTo(from, bus);
             p.lineTo(to, bus);
@@ -836,7 +946,120 @@ public final class GenerationLayout {
         return links;
     }
 
-    private static Couple coupleWith(BranchNode n, Family family, Map<BranchNode, Couple> byPartner) {
+    /** Default width of the stroked lines of the line styles (straight, bent, curved). */
+    static final float LINE_WIDTH = (float) Settings.DEFAULT_LINE_WIDTH;
+
+    /**
+     * The whole tree as one shape: all the wood (filled styles) or the stroked lines (line styles), merged.
+     */
+    private static Path2D silhouette(List<? extends Shape> pieces, boolean filled, double lineWidth) {
+        List<Shape> all = new ArrayList<>();
+        if (filled) {
+            all.addAll(pieces);
+        } else {
+            BasicStroke stroke = new BasicStroke((float) lineWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+            for (Shape piece : pieces) {
+                all.add(stroke.createStrokedShape(piece));
+            }
+        }
+        // neighbours first: merging pieces that overlap keeps the intermediate areas small
+        all.sort(Comparator.comparingDouble((Shape piece) -> piece.getBounds2D().getCenterX()));
+        return withoutHoles(merge(all, 0, all.size()));
+    }
+
+    /** Outlines smaller than this (in either direction) are debris of merging, not wood. */
+    static final double DEBRIS = 0.25;
+
+    /**
+     * The area with all holes filled. A tree encloses nothing, but boughs that run side by side for a while
+     * leave thin slivers between their edges when merged; those would show as stray lines or gaps.
+     *
+     * <p>An area's outlines do not cross, and its holes run the other way round than its outer outlines.
+     * So every outline turning like the largest one (certainly an outer one) is kept and the others, the
+     * holes, are dropped; no further merging is needed. Degenerate outlines without extent, which merging
+     * can leave behind, are dropped as well. The outlines are returned as they are (not as an area again,
+     * which could leave new debris).
+     */
+    static Path2D withoutHoles(Area area) {
+        List<Path2D> outlines = new ArrayList<>();
+        List<Double> signedAreas = new ArrayList<>();
+        Path2D.Double current = null;
+        double signed = 0;
+        double startX = 0;
+        double startY = 0;
+        double lastX = 0;
+        double lastY = 0;
+        double[] c = new double[6];
+        for (PathIterator it = area.getPathIterator(null); !it.isDone(); it.next()) {
+            int type = it.currentSegment(c);
+            int end = switch (type) {
+                case PathIterator.SEG_QUADTO -> 2;
+                case PathIterator.SEG_CUBICTO -> 4;
+                default -> 0;
+            };
+            switch (type) {
+                case PathIterator.SEG_MOVETO -> {
+                    current = new Path2D.Double(Path2D.WIND_NON_ZERO);
+                    current.moveTo(c[0], c[1]);
+                    signed = 0;
+                    startX = c[0];
+                    startY = c[1];
+                }
+                case PathIterator.SEG_LINETO -> current.lineTo(c[0], c[1]);
+                case PathIterator.SEG_QUADTO -> current.quadTo(c[0], c[1], c[2], c[3]);
+                case PathIterator.SEG_CUBICTO -> current.curveTo(c[0], c[1], c[2], c[3], c[4], c[5]);
+                case PathIterator.SEG_CLOSE -> {
+                    current.closePath();
+                    signed += lastX * startY - startX * lastY;
+                    Rectangle2D b = current.getBounds2D();
+                    // specks far below a pixel are debris of merging (the thinnest twig is wider than DEBRIS)
+                    if (b.getWidth() > DEBRIS && b.getHeight() > DEBRIS) {
+                        outlines.add(current);
+                        signedAreas.add(signed / 2);
+                    }
+                    continue;
+                }
+                default -> throw new IllegalStateException();
+            }
+            if (type != PathIterator.SEG_MOVETO) {
+                signed += lastX * c[end + 1] - c[end] * lastY;     // shoelace formula over the end points
+            }
+            lastX = c[end];
+            lastY = c[end + 1];
+        }
+        int largest = 0;
+        for (int i = 1; i < signedAreas.size(); i++) {
+            if (Math.abs(signedAreas.get(i)) > Math.abs(signedAreas.get(largest))) {
+                largest = i;
+            }
+        }
+        Path2D.Double outer = new Path2D.Double(Path2D.WIND_NON_ZERO);
+        for (int i = 0; i < outlines.size(); i++) {
+            if (Math.signum(signedAreas.get(i)) == Math.signum(signedAreas.get(largest))) {
+                outer.append(outlines.get(i), false);
+            }
+        }
+        return outer;
+    }
+
+    /**
+     * Union of {@code pieces[from, to)}, merged in halves: adding many shapes one by one to a growing area
+     * gets slow, merging pairs of similar size stays fast.
+     */
+    private static Area merge(List<Shape> pieces, int from, int to) {
+        if (to - from == 0) {
+            return new Area();
+        }
+        if (to - from == 1) {
+            return new Area(pieces.get(from));
+        }
+        int middle = (from + to) >>> 1;
+        Area area = merge(pieces, from, middle);
+        area.add(merge(pieces, middle, to));
+        return area;
+    }
+
+    static Couple coupleWith(BranchNode n, Family family, Map<BranchNode, Couple> byPartner) {
         if (family == null) {
             return null;
         }

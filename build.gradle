@@ -49,4 +49,13 @@ tasks.named('jar') {
     manifest {
         attributes 'Main-Class': mainClassName
     }
+    // a self-contained jar: "java -jar jAncestryChart.jar" needs nothing else on the class path
+    dependsOn configurations.runtimeClasspath
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    } {
+        exclude 'META-INF/MANIFEST.MF', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class',
+                'README.md'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }

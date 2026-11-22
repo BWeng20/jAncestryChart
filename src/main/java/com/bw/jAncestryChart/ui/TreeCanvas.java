@@ -9,6 +9,7 @@ import com.bw.jAncestryChart.render.TreeRenderer;
 
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
+import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 import javax.swing.ToolTipManager;
 import java.awt.Color;
@@ -30,10 +31,11 @@ import java.awt.geom.NoninvertibleTransformException;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * The drawing surface: shows a {@link TreeLayout}, lets the user pan (drag), zoom (wheel, +/-),
- * fit (double-click, 0) and pick a person (click).
+ * fit (double-click, 0), pick a person (click) and open a person's menu (right click).
  */
 public final class TreeCanvas extends JComponent {
 
@@ -46,7 +48,8 @@ public final class TreeCanvas extends JComponent {
     private transient TreeLayout layout;
     private transient BranchNode hover;
     private transient Consumer<Person> personClicked = p -> { };
-    private boolean portraits = true;
+    private transient Function<Person, JPopupMenu> personMenu = p -> null;
+    private transient TreeRenderer.Options options = TreeRenderer.Options.defaults();
     private boolean userMoved;
     private Point dragStart;
     private AffineTransform dragView;
@@ -63,6 +66,9 @@ public final class TreeCanvas extends JComponent {
             @Override
             public void mousePressed(MouseEvent e) {
                 requestFocusInWindow();
+                if (showPersonMenu(e)) {
+                    return;
+                }
                 dragStart = e.getPoint();
                 dragView = new AffineTransform(view);
                 dragged = false;
@@ -88,6 +94,10 @@ public final class TreeCanvas extends JComponent {
 
             @Override
             public void mouseReleased(MouseEvent e) {
+                if (!dragged && showPersonMenu(e)) {
+                    dragStart = null;
+                    return;
+                }
                 dragStart = null;
                 updateHover(e.getPoint());
             }
@@ -135,13 +145,36 @@ public final class TreeCanvas extends JComponent {
         bindKey("DOWN", null, null, () -> pan(0, -60));
     }
 
+    /**
+     * Supplies the menu for a person's box, shown on a right click (the platform's popup trigger); the
+     * supplier may return {@code null} for no menu.
+     */
+    public void setPersonMenu(Function<Person, JPopupMenu> menu) {
+        personMenu = menu == null ? p -> null : menu;
+    }
+
+    /** Shows the menu of the person under the mouse if the event asks for a popup menu. */
+    private boolean showPersonMenu(MouseEvent e) {
+        if (!e.isPopupTrigger()) {
+            return false;
+        }
+        BranchNode node = nodeAt(e.getPoint());
+        JPopupMenu menu = node == null ? null : personMenu.apply(node.person());
+        if (menu == null) {
+            return false;
+        }
+        menu.show(this, e.getX(), e.getY());
+        return true;
+    }
+
     /** Called with the person whose plaque was clicked. */
     public void setPersonClickHandler(Consumer<Person> handler) {
         personClicked = handler == null ? p -> { } : handler;
     }
 
-    public void setPortraits(boolean portraits) {
-        this.portraits = portraits;
+    /** How the chart is painted (portraits, filled branches); repaints. */
+    public void setRenderOptions(TreeRenderer.Options options) {
+        this.options = options;
         repaint();
     }
 
@@ -151,11 +184,35 @@ public final class TreeCanvas extends JComponent {
 
     /** Shows a new chart, fitted to the window. */
     public void showLayout(TreeLayout newLayout) {
+        showLayout(newLayout, false);
+    }
+
+    /**
+     * Shows a chart. With {@code keepView} (the same chart, only drawn with other settings) a view the user
+     * has zoomed or moved is kept: the scale stays and the root person's box stays where it is on the
+     * screen, even if the settings moved everything else around it. Otherwise the chart is fitted to the
+     * window.
+     */
+    public void showLayout(TreeLayout newLayout, boolean keepView) {
+        TreeLayout old = layout;
         layout = newLayout;
         hover = null;
+        if (keepView && userMoved && old != null && old.root().person() == newLayout.root().person()) {
+            Point2D before = view.transform(old.root().center(), null);
+            Point2D after = view.transform(newLayout.root().center(), null);
+            view.preConcatenate(AffineTransform.getTranslateInstance(before.getX() - after.getX(),
+                    before.getY() - after.getY()));
+            repaint();
+            return;
+        }
         userMoved = false;
         fit();
         repaint();
+    }
+
+    /** A copy of the current transform from chart to screen coordinates. */
+    AffineTransform viewTransform() {
+        return new AffineTransform(view);
     }
 
     public void fit() {
@@ -206,7 +263,7 @@ public final class TreeCanvas extends JComponent {
                 return;
             }
             g.transform(view);
-            renderer.paint(g, layout, new TreeRenderer.Options(portraits), hover);
+            renderer.paint(g, layout, options, hover);
         } finally {
             g.dispose();
         }
@@ -280,7 +337,7 @@ public final class TreeCanvas extends JComponent {
                 sb.append(", later divorced");
             }
         }
-        sb.append("<br><i>Click to show the chart of this person</i></html>");
+        sb.append("<br><i>Click to show the chart of this person, right-click for relatives</i></html>");
         return sb.toString();
     }
 

@@ -5,6 +5,7 @@ import com.bw.jAncestryChart.model.Person;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** The complete geometry of one chart, ready to be painted. */
 public final class TreeLayout {
@@ -17,9 +18,15 @@ public final class TreeLayout {
     private final Rectangle2D bounds;
     private final int maxGeneration;
     private final boolean marriages;
+    private final LineStyle lineStyle;
+    private final Supplier<Path2D> treeShapeSource;
+    private Path2D treeShape;
+    private final List<Limb> limbs;
+    private final List<Leaf> leaves;
 
     TreeLayout(BranchNode root, TreeMode mode, List<BranchNode> nodes, List<Couple> couples, List<Path2D> links,
-               Rectangle2D bounds, int maxGeneration, boolean marriages) {
+               Rectangle2D bounds, int maxGeneration, boolean marriages, LineStyle lineStyle,
+               Supplier<Path2D> treeShape, List<Limb> limbs, List<Leaf> leaves) {
         this.root = root;
         this.mode = mode;
         this.nodes = List.copyOf(nodes);
@@ -28,6 +35,10 @@ public final class TreeLayout {
         this.bounds = bounds;
         this.maxGeneration = maxGeneration;
         this.marriages = marriages;
+        this.lineStyle = lineStyle;
+        this.treeShapeSource = treeShape;
+        this.limbs = List.copyOf(limbs);
+        this.leaves = List.copyOf(leaves);
     }
 
     /** {@code true} if marriage seals are to be painted. */
@@ -53,7 +64,40 @@ public final class TreeLayout {
         return couples;
     }
 
-    /** Lines from parents (or a couple) to their children. */
+    /**
+     * The whole tree as one shape, to be filled: for the {@link LineStyle#filled() filled} styles all the
+     * wood merged (computed when first asked for; the renderer paints the {@link #limbs()} instead), for the
+     * line styles the outlines of the stroked lines.
+     */
+    public synchronized Path2D treeShape() {
+        if (treeShape == null) {
+            treeShape = treeShapeSource.get();     // merging all the wood takes a while: only when asked for
+        }
+        return treeShape;
+    }
+
+    /**
+     * The pieces of wood of the {@link LineStyle#TRUNK trunk} style, each with its spine and widths (empty
+     * for the line styles); thick ones first.
+     */
+    public List<Limb> limbs() {
+        return limbs;
+    }
+
+    /** The leaves of the crowns where the tree ends (trunk style; empty otherwise). */
+    public List<Leaf> leaves() {
+        return leaves;
+    }
+
+    /** How the links are drawn. */
+    public LineStyle lineStyle() {
+        return lineStyle;
+    }
+
+    /**
+     * Lines from parents (or a couple) to their children; with a {@link LineStyle#filled() filled} style these are closed
+     * branch outlines to be filled.
+     */
     public List<Path2D> links() {
         return links;
     }

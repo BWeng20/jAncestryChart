@@ -11,7 +11,8 @@ import java.awt.geom.Rectangle2D;
  * between wide boxes, touching narrow ones) and the marriage seal (if marriages are shown) sits in the
  * middle at their lower edge. Divorced partners, and parents held apart by their own ancestors, stand
  * apart, joined by a connector with the seal on it. A partner further out (the third or later) is reached
- * by a bracket over the head of the partner in between.
+ * by a bracket over the head of the partner in between (in a descendant chart, which grows upwards:
+ * below the feet).
  *
  * @param family    the couple's family
  * @param first     the left partner

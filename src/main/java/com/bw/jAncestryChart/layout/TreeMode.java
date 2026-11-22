@@ -6,7 +6,7 @@ import java.util.Locale;
 public enum TreeMode {
     /** Parents, grandparents, ... in rows above the root person. */
     ANCESTORS("Ancestors"),
-    /** Children, grandchildren, ... in rows below the root person. */
+    /** Children, grandchildren, ... in rows above the root person. */
     DESCENDANTS("Descendants");
 
     private final String label;

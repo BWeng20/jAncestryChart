@@ -129,7 +129,7 @@ public final class GedcomReader {
         String version = doc.version();
         if (!doc.isGedcom7()) {
             warnings.add(0, "GEDCOM version " + (version.isEmpty() ? "unknown" : version)
-                    + " – read leniently; jFamilyTreeMaker is built for GEDCOM 7");
+                    + " – read leniently; jAncestryChart is built for GEDCOM 7");
         }
         return new GedcomDocument(records, index, warnings, source);
     }

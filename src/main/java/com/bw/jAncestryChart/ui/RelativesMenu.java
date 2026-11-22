@@ -1,0 +1,82 @@
+package com.bw.jAncestryChart.ui;
+
+import com.bw.jAncestryChart.model.Person;
+import com.bw.jAncestryChart.model.Relatives;
+
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+import java.awt.Font;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * The menu of a person's box (right click): the person's direct relatives &ndash; parents, partners,
+ * children and siblings &ndash; to jump to. Choosing one makes that person the one the chart is about.
+ */
+final class RelativesMenu {
+
+    private RelativesMenu() {
+    }
+
+    /**
+     * @param person the person whose box was clicked
+     * @param root   the person the chart is about now
+     * @param choose called with the person chosen
+     */
+    static JPopupMenu create(Person person, Person root, Consumer<Person> choose) {
+        JPopupMenu menu = new JPopupMenu();
+        if (person != root) {
+            JMenuItem self = item("Show chart of " + person.fullName(), person, choose);
+            self.setFont(self.getFont().deriveFont(Font.BOLD));
+            menu.add(self);
+        } else {
+            JMenuItem self = new JMenuItem(person.fullName());
+            self.setFont(self.getFont().deriveFont(Font.BOLD));
+            self.setEnabled(false);
+            menu.add(self);
+        }
+        Relatives relatives = Relatives.of(person);
+        section(menu, "Parents", relatives.parents(), root, choose);
+        section(menu, "Partners", relatives.partners(), root, choose);
+        section(menu, "Children", relatives.children(), root, choose);
+        section(menu, "Siblings", relatives.siblings(), root, choose);
+        if (relatives.isEmpty()) {
+            menu.addSeparator();
+            JMenuItem none = new JMenuItem("No relatives known");
+            none.setEnabled(false);
+            menu.add(none);
+        }
+        return menu;
+    }
+
+    /** A caption and one entry per person (nothing if there is nobody). */
+    private static void section(JPopupMenu menu, String caption, List<Person> people, Person root,
+                                Consumer<Person> choose) {
+        if (people.isEmpty()) {
+            return;
+        }
+        menu.addSeparator();
+        JMenuItem title = new JMenuItem(caption);
+        title.setEnabled(false);
+        menu.add(title);
+        for (Person p : people) {
+            JMenuItem entry = item(label(p), p, choose);
+            if (p == root) {
+                entry.setToolTipText("The chart is about this person");
+            }
+            menu.add(entry);
+        }
+    }
+
+    private static JMenuItem item(String text, Person person, Consumer<Person> choose) {
+        JMenuItem item = new JMenuItem(text);
+        item.addActionListener(e -> choose.accept(person));
+        return item;
+    }
+
+    /** The name with the life span, e.g. {@code Rolf Paul Wengenroth (* 1937)}. */
+    static String label(Person p) {
+        String span = p.lifeSpan();
+        return "    " + p.fullName() + (span.isEmpty() ? "" : "  (" + span + ")");
+    }
+}

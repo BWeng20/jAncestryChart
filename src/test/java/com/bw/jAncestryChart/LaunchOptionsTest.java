@@ -54,6 +54,57 @@ class LaunchOptionsTest {
         assertEquals(LineStyle.BENT, LaunchOptions.parse(new String[] {"--lines", "bent"}).lineStyle());
         assertEquals(LineStyle.CURVED, LaunchOptions.parse(new String[] {"--lines", "Curved"}).lineStyle());
         assertEquals(LineStyle.CURVED, LaunchOptions.parse(new String[] {"--curved-lines"}).lineStyle());
+        assertEquals(LineStyle.TRUNK, LaunchOptions.parse(new String[] {"--lines", "trunk"}).lineStyle());
+        assertThrows(IllegalArgumentException.class,
+                () -> LaunchOptions.parse(new String[] {"--lines", "organic"}), "the organic style is gone");
+    }
+
+    @Test
+    void branchFillCanBeSwitchedOff() {
+        assertTrue(LaunchOptions.parse(new String[0]).fillBranches());
+        assertFalse(LaunchOptions.parse(new String[] {"--no-fill"}).fillBranches());
+    }
+
+    @Test
+    void boxesCanBeSwitchedOff() {
+        assertTrue(LaunchOptions.parse(new String[0]).boxes());
+        assertFalse(LaunchOptions.parse(new String[] {"--no-boxes"}).boxes());
+    }
+
+    @Test
+    void parsesGrowthAndSurface() {
+        LaunchOptions defaults = LaunchOptions.parse(new String[0]);
+        assertEquals(com.bw.jAncestryChart.layout.Growth.DEFAULT_SWAY, defaults.sway());
+        assertEquals(com.bw.jAncestryChart.render.TreeRenderer.Options.DEFAULT_SHADING, defaults.shading());
+        LaunchOptions o = LaunchOptions.parse(new String[] {"--sway", "0.1", "--irregularity", "0.2", "--collar",
+            "0.3", "--shading", "0.4", "--bark", "0.5"});
+        assertEquals(0.1, o.sway());
+        assertEquals(0.2, o.irregularity());
+        assertEquals(0.3, o.collar());
+        assertEquals(0.4, o.shading());
+        assertEquals(0.5, o.bark());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--sway", "2"}));
+    }
+
+    @Test
+    void parsesLineWidth() {
+        assertEquals(1.5, LaunchOptions.parse(new String[0]).lineWidth());
+        assertEquals(3, LaunchOptions.parse(new String[] {"--line-width", "3"}).lineWidth());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--line-width", "20"}));
+    }
+
+    @Test
+    void parsesMarriageLine() {
+        assertEquals(1.6, LaunchOptions.parse(new String[0]).marriageLine());
+        assertEquals(4, LaunchOptions.parse(new String[] {"--marriage-line", "4"}).marriageLine());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--marriage-line", "0"}));
+    }
+
+    @Test
+    void parsesThickness() {
+        assertEquals(1, LaunchOptions.parse(new String[0]).thickness());
+        assertEquals(2.5, LaunchOptions.parse(new String[] {"--thickness", "2.5"}).thickness());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--thickness", "9"}));
     }
 
     @Test

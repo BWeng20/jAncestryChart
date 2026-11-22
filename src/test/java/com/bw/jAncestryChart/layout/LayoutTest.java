@@ -8,6 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
 
@@ -101,8 +102,7 @@ class LayoutTest {
             double y = row.get(0).y();
             assertTrue(row.stream().allMatch(n -> n.y() == y), "row " + g);
             if (g > 0) {
-                assertTrue(mode == TreeMode.ANCESTORS ? y < previous : y > previous,
-                        "ancestors grow upwards, descendants downwards");
+                assertTrue(y < previous, "ancestors and descendants both grow upwards from the root");
             }
             previous = y;
         }
@@ -369,7 +369,7 @@ class LayoutTest {
     }
 
     @Test
-    void aThirdPartnerIsReachedByABracketOverTheSecond() {
+    void aThirdPartnerIsReachedByABracketPastTheSecond() {
         FamilyTree tree = TestData.families("F1: I1 + I2 > I5", "F2 div: I1 + I3 > I6", "F3 div: I1 + I4 > I7");
         TreeLayout layout = layout(tree, "I1", TreeMode.DESCENDANTS, 2, SETTINGS);
         BranchNode root = layout.root();
@@ -387,12 +387,30 @@ class LayoutTest {
         assertTrue(b.getMinX() > root.bounds().getMinX() && b.getMinX() < root.bounds().getMaxX(),
                 "starts on the person's box");
         assertEquals(outer.x(), b.getMaxX(), 1e-6, "ends on the partner's box");
-        assertTrue(third.sealBounds().getMaxY() < inner.collisionBounds().getMinY(), "the seal is above the row");
+        // a descendant chart grows upwards: the bracket runs below the row, away from the children
+        assertTrue(third.sealBounds().getMinY() > inner.collisionBounds().getMaxY(), "the seal is below the row");
         assertTrue(third.x() > inner.bounds().getMaxX() && third.x() < outer.bounds().getMinX(),
-                "... above the gap, where the line to the children goes down");
+                "... below the gap, where the line to the children goes up");
         BranchNode child = root.outer().stream().filter(c -> c.person().id().equals("I7")).findFirst().orElseThrow();
         assertEquals(third.x(), child.x(), 1e-6);
         assertNoOverlaps(layout);
+    }
+
+    @Test
+    void inADescendantChartTheLineToTheChildrenRisesFromTheSealAtTheLowerEdge() {
+        FamilyTree tree = TestData.families("F1: I1 + I2 > I3 I4");
+        TreeLayout layout = layout(tree, "I1", TreeMode.DESCENDANTS, 2, SETTINGS);
+        Couple parents = couple(layout, "F1");
+        assertTrue(parents.glued());
+        double half = Math.min(parents.first().height(), parents.second().height()) / 2;
+        double y = parents.first().y();
+        assertEquals(y + half, parents.y(), 1e-6, "the seal stays at the lower edge, as in an ancestor chart");
+        Path2D lines = layout.treeShape();
+        assertTrue(lines.contains(parents.x(), y + half - 1), "the line starts at the seal");
+        assertTrue(lines.contains(parents.x(), y - half - 1), "... and rises between the partners");
+        for (BranchNode child : layout.root().outer()) {
+            assertTrue(child.y() < y, "the children stand above their parents");
+        }
     }
 
     private static Couple couple(TreeLayout layout, String family) {
@@ -428,14 +446,14 @@ class LayoutTest {
     }
 
     @Test
-    void descendantsHangBelowTheirParentsCouple() {
+    void descendantsStandAboveTheirParentsCouple() {
         TreeLayout layout = layout(TestData.sampleTree(), "I2", TreeMode.DESCENDANTS, 5, SETTINGS);
         BranchNode karl = layout.root();
         Couple karlAndLina = layout.couples().stream()
                 .filter(c -> c.family().id().equals("F1")).findFirst().orElseThrow();
         BranchNode anna = karl.outer().get(0);
-        assertEquals(karlAndLina.x(), anna.x(), 1e-6, "an only child stands under the parents' seal");
-        assertTrue(anna.y() > karl.y());
+        assertEquals(karlAndLina.x(), anna.x(), 1e-6, "an only child stands above the parents' seal");
+        assertTrue(anna.y() < karl.y(), "descendants grow upwards from the root");
         assertEquals(anna.y(), anna.partners().get(0).y());
     }
 
@@ -461,6 +479,12 @@ class LayoutTest {
         assertEquals(GenerationLayout.Settings.MIN_SPACING, SETTINGS.withSpacing(0).spacing());
         assertEquals(GenerationLayout.Settings.MAX_SPACING, SETTINGS.withSpacing(99).spacing());
         assertEquals(1, SETTINGS.withCompactFrom(-3).compactFrom());
+        assertEquals(1, SETTINGS.thickness(), "normal thickness by default");
+        assertEquals(1.5, SETTINGS.lineWidth(), "lines 1.5 px wide by default");
+        assertEquals(GenerationLayout.Settings.MIN_LINE_WIDTH, SETTINGS.withLineWidth(0).lineWidth());
+        assertEquals(GenerationLayout.Settings.MAX_LINE_WIDTH, SETTINGS.withLineWidth(99).lineWidth());
+        assertEquals(GenerationLayout.Settings.MIN_THICKNESS, SETTINGS.withThickness(0).thickness());
+        assertEquals(GenerationLayout.Settings.MAX_THICKNESS, SETTINGS.withThickness(99).thickness());
     }
 
     private static List<String> ids(List<BranchNode> nodes) {

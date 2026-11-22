@@ -32,10 +32,11 @@ public final class TreeExporter {
     }
 
     /** Renders {@code layout} at the given scale and writes it to {@code target}; returns the image. */
-    public static BufferedImage writePng(TreeLayout layout, PortraitCache portraits, double scale, boolean showPortraits,
+    public static BufferedImage writePng(TreeLayout layout, PortraitCache portraits, double scale,
+                                         TreeRenderer.Options options,
                                          Path target) throws IOException {
         BufferedImage image = new TreeRenderer(portraits)
-                .renderImage(layout, scale, new TreeRenderer.Options(showPortraits));
+                .renderImage(layout, scale, options);
         Path parent = target.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
