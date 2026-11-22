@@ -1,13 +1,15 @@
 package com.bw.jAncestryChart;
 
+import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeMode;
 
 import java.nio.file.Path;
 
 /** Command-line options. */
 public record LaunchOptions(Path file, String root, TreeMode mode, int generations, Path export, double scale,
+                            int width, int height,
                             boolean portraits, double spacing, boolean marriages, int compactFrom,
-                            boolean straightLines, double coupleGap, boolean help) {
+                            LineStyle lineStyle, double coupleGap, boolean help) {
 
     public static final String USAGE = """
             Usage: java -jar jFamilyTreeMaker.jar [options] [file.ged]
@@ -24,10 +26,18 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
               --no-marriages        do not paint marriage seals
               --couple-gap <px>     gap between the wide boxes of a married couple, 0..100
                                     (default 12; narrow boxes always touch)
-              --bent-lines          ancestors: married parents always touch, lines bend to
-                                    reach them (default: parents right above their child)
+              --lines <style>       how parents and children are connected:
+                                      straight  parents right above their child (default)
+                                      bent      married parents always touch, right-angled
+                                                lines bend to reach them
+                                      curved    like bent, with smooth tree-like branches
+              --bent-lines          same as --lines bent
+              --curved-lines        same as --lines curved
               --export <file.png>   render the chart into a PNG file and exit (no window)
               --scale <factor>      resolution factor for --export (default 2)
+              --width <px>          width of the exported PNG (overrides --scale)
+              --height <px>         height of the exported PNG (overrides --scale; with --width
+                                    the chart is fitted into that box, keeping its proportions)
               -h, --help            show this help
             """;
 
@@ -38,11 +48,13 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         int generations = 8;
         Path export = null;
         double scale = 2;
+        int width = 0;
+        int height = 0;
         boolean portraits = true;
         double spacing = 1;
         boolean marriages = true;
         int compactFrom = 4;
-        boolean straightLines = true;
+        LineStyle lineStyle = LineStyle.STRAIGHT;
         double coupleGap = 12;
         boolean help = false;
 
@@ -55,9 +67,13 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                 case "--generations" -> generations = (int) number(value(args, ++i, a), a, 1, 100);
                 case "--export" -> export = Path.of(value(args, ++i, a));
                 case "--scale" -> scale = number(value(args, ++i, a), a, 0.1, 16);
+                case "--width" -> width = (int) number(value(args, ++i, a), a, 1, 20_000);
+                case "--height" -> height = (int) number(value(args, ++i, a), a, 1, 20_000);
                 case "--no-portraits" -> portraits = false;
                 case "--no-marriages" -> marriages = false;
-                case "--bent-lines" -> straightLines = false;
+                case "--lines" -> lineStyle = LineStyle.parse(value(args, ++i, a));
+                case "--bent-lines" -> lineStyle = LineStyle.BENT;
+                case "--curved-lines" -> lineStyle = LineStyle.CURVED;
                 case "--couple-gap" -> coupleGap = number(value(args, ++i, a), a, 0, 100);
                 case "--spacing" -> spacing = number(value(args, ++i, a), a, 0.5, 3);
                 case "--compact-from" -> compactFrom = (int) number(value(args, ++i, a), a, 1, 100);
@@ -75,8 +91,8 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         if (export != null && file == null) {
             throw new IllegalArgumentException("--export needs a GEDCOM file");
         }
-        return new LaunchOptions(file, root, mode, generations, export, scale, portraits, spacing, marriages,
-                compactFrom, straightLines, coupleGap, help);
+        return new LaunchOptions(file, root, mode, generations, export, scale, width, height, portraits, spacing, marriages,
+                compactFrom, lineStyle, coupleGap, help);
     }
 
     private static String value(String[] args, int index, String option) {

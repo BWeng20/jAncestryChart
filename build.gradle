@@ -7,7 +7,7 @@ group = 'io.github.bweng20'
 version = '1.0.0-SNAPSHOT'
 description = 'Reads GEDCOM 7 files and draws an organic-looking ancestry charts.'
 
-def mainClassName = 'org.jAncestryChart.App'
+def mainClassName = 'com.bw.jAncestryChart.App'
 def junitVersion = '5.13.4'
 
 repositories {

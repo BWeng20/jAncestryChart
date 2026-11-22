@@ -30,15 +30,16 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
 | `--no-portraits` | plain name boxes |
 | `--no-marriages` | no marriage seals (couples still stand side by side) |
 | `--couple-gap <0..100>` | gap in pixels between the wide boxes of a married couple (default 12; narrow boxes always touch) |
-| `--bent-lines` | ancestors: married parents always stand close together and the lines bend to reach them |
+| `--lines straight\|bent\|curved` | how parents and children are connected (default `straight`, see below); `--bent-lines` and `--curved-lines` are short forms |
 | `--export <file.png>`, `--scale <f>` | headless PNG export and its resolution factor |
+| `--width <px>`, `--height <px>` | size of the exported PNG (override `--scale`; both: fitted into that box) |
 
 ## Using the window
 
 * **Click** a person to show the chart of them; **Ctrl+F** opens a searchable person list.
 * **Drag** to pan, **mouse wheel** or **+/-** to zoom, **double-click** empty space or **0** to fit.
 * Upper toolbar: root person, ancestors/descendants, number of generations, fit, PNG export (Ctrl+E).
-* Lower toolbar: *Spacing*, *Compact from generation*, *Couple gap*, portraits, marriage seals and straight lines on/off. GEDCOM files can also be dropped onto
+* Lower toolbar: *Spacing*, *Compact from generation*, *Couple gap*, portraits and marriage seals on/off, *Lines* (Straight, Bent or Curved). GEDCOM files can also be dropped onto
   the window.
 * Hover a box for dates, places, occupation and partners. A small green bud means more generations
   exist beyond the current limit.
@@ -61,9 +62,10 @@ children goes down through the gap between the two partners, which grows if the 
   stand close together if their own ancestors leave room for it; if those ancestors need more room (or the parents
   are divorced), the parents stand apart, joined by a line with the seal on it. The child may then sit
   anywhere along that line, at the spot closest to the middle of the child's own ancestors.
-  With *Straight lines* off (`--bent-lines`) married parents always stand close together instead: they stand centred
+  With the line style *Bent* (`--lines bent`) married parents always stand close together instead: they stand centred
   between the spots right above their own parents, and the lines bend to reach them. This makes the
-  chart narrower.
+  chart narrower. *Curved* (`--lines curved`) uses the same arrangement but draws the connections as
+  smooth, tree-like branches.
 * **Descendants:** the children of each couple are centred under that couple's seal.
 * **Compact generations.** From generation 4 on (*Compact from generation* / `--compact-from`) the boxes
   are narrow and upright (portrait or initials on top, names below), and the seal shows only the year.

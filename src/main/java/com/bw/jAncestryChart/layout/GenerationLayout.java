@@ -29,11 +29,11 @@ import java.util.Objects;
  *       as their outlines allow, row by row (as in Reingold&ndash;Tilford tree drawing). Packing is done
  *       from the left and from the right and the two results are averaged, so the drawing of a mirrored
  *       tree is the mirrored drawing and small families are spread evenly between large ones.</li>
- *   <li>In an ancestor chart with {@link Settings#straightLines()} the parents stand right above their
+ *   <li>In an ancestor chart with {@link LineStyle#STRAIGHT} lines the parents stand right above their
  *       child, so every line is straight. Married parents stand close if their own ancestors leave room
  *       for it; otherwise (and if divorced) they stand apart, joined by a connector with the seal on it, and
  *       the child may sit anywhere along that connector, as close as possible to the middle of the
- *       child's own ancestors. Without straight lines married parents always stand close and centred
+ *       child's own ancestors. With the other line styles married parents always stand close and centred
  *       between the spots right above their own parents; the lines bend to reach them. In a descendant
  *       chart the children of each couple are centred under that couple's seal.</li>
  *   <li>Rows are stacked with a fixed gap; lines lead from each couple (or single parent) to the
@@ -48,14 +48,14 @@ public final class GenerationLayout {
      * @param spacing     distance between neighbours and between rows: 1 = normal, from
      *                    {@value #MIN_SPACING} to {@value #MAX_SPACING}
      * @param compactFrom   first generation drawn with narrow upright boxes
-     * @param straightLines ancestors: parents stand right above their child, moving apart where their
-     *                      own parents need the room; otherwise married parents always stand close and
-     *                      the lines bend
+     * @param lineStyle     how parents and children are connected; {@link LineStyle#STRAIGHT}: ancestors
+     *                      stand right above their child, moving apart where their own parents need the
+     *                      room; otherwise married parents always stand close and the lines bend (or curve)
      * @param coupleGap     gap between the wide boxes of a married couple, from 0 (touching) to
      *                      {@value #MAX_COUPLE_GAP}; narrow boxes always touch
      */
     public record Settings(boolean portraits, boolean marriages, double spacing, int compactFrom,
-                           boolean straightLines, double coupleGap) {
+                           LineStyle lineStyle, double coupleGap) {
 
         public static final double MIN_SPACING = 0.5;
         public static final double MAX_SPACING = 3;
@@ -66,35 +66,36 @@ public final class GenerationLayout {
         public Settings {
             spacing = Double.isNaN(spacing) ? 1 : Math.max(MIN_SPACING, Math.min(MAX_SPACING, spacing));
             compactFrom = Math.max(1, compactFrom);
+            lineStyle = lineStyle == null ? LineStyle.STRAIGHT : lineStyle;
             coupleGap = Double.isNaN(coupleGap) ? DEFAULT_COUPLE_GAP : Math.max(0, Math.min(MAX_COUPLE_GAP, coupleGap));
         }
 
         public static Settings defaults() {
-            return new Settings(true, true, 1, DEFAULT_COMPACT_FROM, true, DEFAULT_COUPLE_GAP);
+            return new Settings(true, true, 1, DEFAULT_COMPACT_FROM, LineStyle.STRAIGHT, DEFAULT_COUPLE_GAP);
         }
 
         public Settings withPortraits(boolean value) {
-            return new Settings(value, marriages, spacing, compactFrom, straightLines, coupleGap);
+            return new Settings(value, marriages, spacing, compactFrom, lineStyle, coupleGap);
         }
 
         public Settings withMarriages(boolean value) {
-            return new Settings(portraits, value, spacing, compactFrom, straightLines, coupleGap);
+            return new Settings(portraits, value, spacing, compactFrom, lineStyle, coupleGap);
         }
 
         public Settings withSpacing(double value) {
-            return new Settings(portraits, marriages, value, compactFrom, straightLines, coupleGap);
+            return new Settings(portraits, marriages, value, compactFrom, lineStyle, coupleGap);
         }
 
         public Settings withCompactFrom(int value) {
-            return new Settings(portraits, marriages, spacing, value, straightLines, coupleGap);
+            return new Settings(portraits, marriages, spacing, value, lineStyle, coupleGap);
         }
 
-        public Settings withStraightLines(boolean value) {
+        public Settings withLineStyle(LineStyle value) {
             return new Settings(portraits, marriages, spacing, compactFrom, value, coupleGap);
         }
 
         public Settings withCoupleGap(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, straightLines, value);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, value);
         }
     }
 
@@ -147,11 +148,22 @@ public final class GenerationLayout {
                 byPartner.put(p, c);
             }
             if (mode == TreeMode.ANCESTORS && n.parentFamily != null) {
-                // the seal sits in the middle between close parents, otherwise right above the child
+                // the seal sits in the middle between close parents, otherwise right above the child,
+                // but always on the connector between them: with bent or curved lines the child may have
+                // moved away (towards its own partner) from under its parents
                 BranchNode a = n.outer.get(0);
                 BranchNode b = n.outer.get(1);
-                Couple c = couple(n.parentFamily, a, b,
-                        close(n.parentFamily, a, b) ? (a.x + a.width / 2 + b.x - b.width / 2) / 2 : n.x);
+                double from = a.x + a.width / 2;
+                double to = b.x - b.width / 2;
+                double x;
+                if (close(n.parentFamily, a, b)) {
+                    x = (from + to) / 2;
+                } else {
+                    double margin = CONNECTOR + sealWidth(n.parentFamily, a) / 2;
+                    x = from + margin <= to - margin ? Math.max(from + margin, Math.min(to - margin, n.x))
+                            : (from + to) / 2;
+                }
+                Couple c = couple(n.parentFamily, a, b, x);
                 couples.add(c);
                 byChild.put(n, c);
             }
@@ -164,9 +176,9 @@ public final class GenerationLayout {
             }
             double mid = r.between(n.generation());
             if (mode == TreeMode.ANCESTORS) {
-                links.add(ancestorLink(n, byChild.get(n), mid));
+                links.add(ancestorLink(n, byChild.get(n), mid, settings.lineStyle().curved()));
             } else {
-                links.addAll(descendantLinks(n, byPartner, mid));
+                links.addAll(descendantLinks(n, byPartner, mid, settings.lineStyle().curved()));
             }
         }
 
@@ -401,7 +413,7 @@ public final class GenerationLayout {
             Packed p = pack(n.outer, gap(), TreeMode.ANCESTORS);
             return p.apply(n.outer, -p.pos()[0]);                // a single parent: right above
         }
-        if (!settings.straightLines() && mayBeClose(family)) {
+        if (!settings.lineStyle().parentsAboveChild() && mayBeClose(family)) {
             return arrangeGluedParents(n);
         }
         BranchNode father = n.outer.get(0);
@@ -743,7 +755,7 @@ public final class GenerationLayout {
     // ------------------------------------------------------------------ lines
 
     /** From the parents' marriage (or the single parent) down to the child. */
-    private static Path2D ancestorLink(BranchNode child, Couple parents, double mid) {
+    private static Path2D ancestorLink(BranchNode child, Couple parents, double mid, boolean curved) {
         double sx;
         double sy;
         if (parents != null) {
@@ -755,6 +767,11 @@ public final class GenerationLayout {
             sy = parent.y + parent.height / 2;
         }
         Path2D.Double p = new Path2D.Double();
+        if (curved) {
+            p.moveTo(sx, sy);
+            branch(p, sx, sy, child.x, child.y - child.height / 2);
+            return p;
+        }
         p.moveTo(sx, sy);
         p.lineTo(sx, mid);
         p.lineTo(child.x, mid);
@@ -763,10 +780,21 @@ public final class GenerationLayout {
     }
 
     /**
+     * Continues the path (which is at {@code (x1, y1)}) with a smooth S-shaped branch to {@code (x2, y2)}.
+     * Both ends are vertical, like a bough leaving the trunk and a twig reaching its leaf; the bend sits
+     * nearer the start, so that branches leaving the same point share a trunk before they part.
+     */
+    private static void branch(Path2D.Double p, double x1, double y1, double x2, double y2) {
+        double dy = y2 - y1;
+        p.curveTo(x1, y1 + dy * 0.55, x2, y2 - dy * 0.35, x2, y2);
+    }
+
+    /**
      * One line per family: from the couple (or the single parent) down to a horizontal bar, and from
      * there down to each child of that family.
      */
-    private static List<Path2D> descendantLinks(BranchNode n, Map<BranchNode, Couple> byPartner, double mid) {
+    private static List<Path2D> descendantLinks(BranchNode n, Map<BranchNode, Couple> byPartner, double mid,
+                                                 boolean curved) {
         Map<Family, List<BranchNode>> families = new LinkedHashMap<>();
         for (BranchNode c : n.outer) {
             families.computeIfAbsent(c.parentFamily, f -> new ArrayList<>()).add(c);
@@ -777,6 +805,16 @@ public final class GenerationLayout {
             Couple couple = coupleWith(n, e.getKey(), byPartner);
             double sx = couple != null ? couple.x() : n.x;
             double sy = couple != null ? couple.y() : n.y + n.height / 2;
+            if (curved) {
+                Path2D.Double p = new Path2D.Double();
+                for (BranchNode c : e.getValue()) {
+                    p.moveTo(sx, sy);
+                    branch(p, sx, sy, c.x, c.y - c.height / 2);
+                }
+                links.add(p);
+                j++;
+                continue;
+            }
             double bus = mid + (j++ - (families.size() - 1) / 2.0) * BUS_STEP;
             double from = sx;
             double to = sx;

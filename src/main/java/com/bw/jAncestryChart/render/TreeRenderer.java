@@ -198,20 +198,32 @@ public final class TreeRenderer {
                     frame);
             textTop = top + LabelGeometry.NARROW_PORTRAIT;
         }
-        double max = w - 12;
+        // the text is rotated by 90 degrees (reads bottom to top); each line becomes a column
+        double max = LabelGeometry.NARROW_TEXT - 14;
         List<String> given = wrap(g, person.givenNames(), fonts.given, max, 2);
-        if (given.size() == 1) {
-            text(g, given.get(0), fonts.given, MUTED, 0, textTop + 20, max, true);
-        } else {
-            for (int i = 0; i < given.size(); i++) {
-                text(g, given.get(i), fonts.given, MUTED, 0, textTop + 14 + 13 * i, max, true);
-            }
-        }
         String surname = person.surname().isEmpty() && person.givenNames().isEmpty()
                 ? person.fullName() : person.surname();
-        text(g, surname, shrunk(g, fonts.surname.deriveFont(14f), surname, max, 10.5f), INK, 0, textTop + 46, max,
-                true);
-        text(g, person.lifeSpan(), fonts.years, MUTED, 0, textTop + 61, max, true);
+        double step = 16;
+        int columns = given.size() + 2;
+        double x = -step * (columns - 1) / 2 + 4.5; // + half a text height: the baseline is right of the glyphs
+        double middle = textTop + LabelGeometry.NARROW_TEXT / 2;
+        for (String line : given) {
+            rotatedText(g, line, fonts.given, MUTED, x, middle, max);
+            x += step;
+        }
+        rotatedText(g, surname, shrunk(g, fonts.surname.deriveFont(14f), surname, max, 10.5f), INK, x, middle, max);
+        x += step;
+        rotatedText(g, person.lifeSpan(), fonts.years, MUTED, x, middle, max);
+    }
+
+    /** Text turned by 90 degrees (reading upwards), centred on the point {@code (x, middleY)}. */
+    private void rotatedText(Graphics2D g, String s, Font font, Color color, double x, double middleY,
+                             double maxWidth) {
+        AffineTransform saved = g.getTransform();
+        g.translate(x, middleY);
+        g.rotate(-Math.PI / 2);
+        text(g, s, font, color, 0, 0, maxWidth, true);
+        g.setTransform(saved);
     }
 
     /** Words distributed over at most {@code lines} lines; the last line takes whatever is left. */

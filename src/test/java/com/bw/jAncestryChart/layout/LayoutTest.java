@@ -161,6 +161,42 @@ class LayoutTest {
         assertNoOverlaps(layout);
     }
 
+    @ParameterizedTest
+    @EnumSource(LineStyle.class)
+    void sealsOfDivorcedParentsStayOnTheirConnector(LineStyle style) {
+        // the father's parents are divorced; with bent or curved lines the father moves towards the mother
+        FamilyTree tree = TestData.families("F1: I2 + I3 > I1", "F2 div: I4 + I5 > I2", "F3: I6 + I7 > I3",
+                "F4: I8 + I9 > I4", "F5: I10 + I11 > I5", "F6: I12 + I13 > I6", "F7: I14 + I15 > I7");
+        TreeLayout layout = layout(tree, "I1", TreeMode.ANCESTORS, 4, SETTINGS.withLineStyle(style));
+        Couple divorced = layout.couples().stream().filter(c -> c.family().id().equals("F2")).findFirst()
+                .orElseThrow();
+        assertFalse(divorced.glued());
+        Rectangle2D seal = divorced.sealBounds();
+        assertTrue(seal.getMinX() >= divorced.first().bounds().getMaxX() - 1e-6, "seal right of the father");
+        assertTrue(seal.getMaxX() <= divorced.second().bounds().getMinX() + 1e-6, "seal left of the mother");
+        for (Couple c : layout.couples()) {
+            for (BranchNode n : layout.nodes()) {
+                assertFalse(c.hasSeal() && !c.glued() && c.sealBounds().intersects(n.bounds()),
+                        c.family().id() + " seal on " + n);
+            }
+        }
+        assertNoOverlaps(layout);
+    }
+
+    @Test
+    void curvedLinesAreCurves() {
+        TreeLayout layout = layout(TestData.fullPedigree(4), "I1", TreeMode.ANCESTORS, 4,
+                SETTINGS.withLineStyle(LineStyle.CURVED));
+        assertEquals(15, layout.links().size());
+        for (java.awt.geom.Path2D link : layout.links()) {
+            boolean cubic = false;
+            for (java.awt.geom.PathIterator it = link.getPathIterator(null); !it.isDone(); it.next()) {
+                cubic |= it.currentSegment(new double[6]) == java.awt.geom.PathIterator.SEG_CUBICTO;
+            }
+            assertTrue(cubic, "drawn as a curve");
+        }
+    }
+
     @Test
     void ancestorStandsUnderTheParentsMarriage() {
         TreeLayout layout = layout(TestData.fullPedigree(4), "I1", TreeMode.ANCESTORS, 4, SETTINGS);
@@ -289,7 +325,7 @@ class LayoutTest {
     @Test
     void withBentLinesMarriedParentsAlwaysTouch() {
         TreeLayout layout = layout(TestData.fullPedigree(4), "I1", TreeMode.ANCESTORS, 4,
-                SETTINGS.withCompactFrom(2).withStraightLines(false));
+                SETTINGS.withCompactFrom(2).withLineStyle(LineStyle.BENT));
         TreeLayout straight = layout(TestData.fullPedigree(4), "I1", TreeMode.ANCESTORS, 4,
                 SETTINGS.withCompactFrom(2));
         assertEquals(15, layout.links().size());

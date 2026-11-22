@@ -19,9 +19,12 @@ public final class LabelGeometry {
     /** Distance of the portrait from the left edge of a wide box. */
     public static final double PORTRAIT_INSET = 8;
     public static final double PORTRAIT_EXTRA = 64;
-    /** Width of a narrow box, and the height of its text part (two lines of given names, surname, years). */
-    public static final double NARROW_WIDTH = 100;
-    public static final double NARROW_TEXT = 72;
+    /**
+     * Width of a narrow box, and the height of its text part. The text runs vertically (bottom to top),
+     * so the lines (up to two of given names, surname, years) stand side by side as columns.
+     */
+    public static final double NARROW_WIDTH = 66;
+    public static final double NARROW_TEXT = 132;
     /** Part of a narrow box taken by the portrait (which sticks out {@link #PORTRAIT_OUT} above it). */
     public static final double NARROW_PORTRAIT = PORTRAIT_HEIGHT - PORTRAIT_OUT + 2;
     /** Height of the marriage seal. */
@@ -33,11 +36,10 @@ public final class LabelGeometry {
     }
 
     /**
-     * {@code true} if the box shows a portrait: a wide box only if there is a picture, a narrow box always
-     * (initials stand in for a missing picture, so that all boxes of a compact row are alike).
+     * {@code true} if the box shows a portrait, i.e. only if there is a picture.
      */
     public static boolean hasPortraitSlot(BranchNode node, boolean portraits) {
-        return portraits && (node.isNarrow() || node.person().portrait() != null);
+        return portraits && node.person().portrait() != null;
     }
 
     public static double scale(BranchNode node) {

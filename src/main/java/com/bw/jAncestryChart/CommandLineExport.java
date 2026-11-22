@@ -39,10 +39,10 @@ final class CommandLineExport {
             }
             BranchNode nodes = new TreeBuilder().build(root, options.mode(), options.generations());
             GenerationLayout.Settings settings = new GenerationLayout.Settings(options.portraits(),
-                    options.marriages(), options.spacing(), options.compactFrom(), options.straightLines(),
+                    options.marriages(), options.spacing(), options.compactFrom(), options.lineStyle(),
                     options.coupleGap());
             TreeLayout layout = new GenerationLayout(settings).layout(nodes, options.mode());
-            BufferedImage image = TreeExporter.writePng(layout, new PortraitCache(), options.scale(),
+            BufferedImage image = TreeExporter.writePng(layout, new PortraitCache(), TreeExporter.scaleFor(layout, options.width(), options.height(), options.scale()),
                     options.portraits(), options.export());
             System.out.printf("Wrote %s (%d x %d px): %s – %d people in %d generations%n", options.export(),
                     image.getWidth(), image.getHeight(), layout.title(), layout.personCount(),

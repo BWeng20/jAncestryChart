@@ -1,5 +1,6 @@
 package com.bw.jAncestryChart;
 
+import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeMode;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +24,7 @@ class LaunchOptionsTest {
         assertEquals(1, o.spacing());
         assertTrue(o.marriages());
         assertEquals(4, o.compactFrom());
-        assertTrue(o.straightLines());
+        assertEquals(LineStyle.STRAIGHT, o.lineStyle());
         assertEquals(12, o.coupleGap());
         assertFalse(o.help());
     }
@@ -43,8 +44,16 @@ class LaunchOptionsTest {
         assertEquals(1.5, o.spacing());
         assertFalse(o.marriages());
         assertEquals(3, o.compactFrom());
-        assertFalse(o.straightLines());
+        assertEquals(LineStyle.BENT, o.lineStyle());
         assertEquals(20, o.coupleGap());
+    }
+
+    @Test
+    void parsesLineStyles() {
+        assertEquals(LineStyle.STRAIGHT, LaunchOptions.parse(new String[] {"--lines", "straight"}).lineStyle());
+        assertEquals(LineStyle.BENT, LaunchOptions.parse(new String[] {"--lines", "bent"}).lineStyle());
+        assertEquals(LineStyle.CURVED, LaunchOptions.parse(new String[] {"--lines", "Curved"}).lineStyle());
+        assertEquals(LineStyle.CURVED, LaunchOptions.parse(new String[] {"--curved-lines"}).lineStyle());
     }
 
     @Test
@@ -58,5 +67,6 @@ class LaunchOptionsTest {
         assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--export", "x.png"}));
         assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--mode", "sideways"}));
         assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--spacing", "0.1"}));
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--lines", "wavy"}));
     }
 }

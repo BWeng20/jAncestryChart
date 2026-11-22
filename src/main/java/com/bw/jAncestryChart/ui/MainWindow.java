@@ -11,6 +11,7 @@ import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.TreeBuilder;
 import com.bw.jAncestryChart.layout.TreeLayout;
+import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeMode;
 import com.bw.jAncestryChart.model.FamilyTree;
 import com.bw.jAncestryChart.model.GedcomModelBuilder;
@@ -60,7 +61,7 @@ public final class MainWindow extends JFrame {
             percent(GenerationLayout.Settings.MAX_SPACING), 100);
     private final JCheckBox portraitsBox = new JCheckBox("Portraits", true);
     private final JCheckBox marriagesBox = new JCheckBox("Marriages", true);
-    private final JCheckBox straightBox = new JCheckBox("Straight lines", true);
+    private final JComboBox<LineStyle> lineStyleBox = new JComboBox<>(LineStyle.values());
     private final JLabel status = new JLabel(" ");
     private final transient Action exportAction;
     private final transient Action findAction;
@@ -111,7 +112,7 @@ public final class MainWindow extends JFrame {
     }
 
     public MainWindow(LaunchOptions options) {
-        super("jFamilyTreeMaker");
+        super("Ancestry Chart");
         Log.info("Starting main window...");
         setAppIcon();
 
@@ -124,9 +125,11 @@ public final class MainWindow extends JFrame {
         portraitsBox.setSelected(options.portraits());
         marriagesBox.setSelected(options.marriages());
         marriagesBox.setToolTipText("Show a marriage seal between the partners of each couple");
-        straightBox.setSelected(options.straightLines());
-        straightBox.setToolTipText("<html>Ancestors: parents stand right above their child and move apart where<br>"
-                + "their own parents need the room. Off: married couples always touch and the lines bend.</html>");
+        lineStyleBox.setSelectedItem(options.lineStyle());
+        lineStyleBox.setToolTipText("<html><b>Straight:</b> parents stand right above their child and move apart where<br>"
+                + "their own parents need the room.<br>"
+                + "<b>Bent:</b> married couples always touch and right-angled lines bend to reach them.<br>"
+                + "<b>Curved:</b> like Bent, with smooth, tree-like branches.</html>");
 
         Action openAction = action("Open GEDCOM…", KeyEvent.VK_O, e -> chooseFile());
         exportAction = action("Export PNG…", KeyEvent.VK_E, e -> exportPng());
@@ -157,7 +160,7 @@ public final class MainWindow extends JFrame {
         });
         portraitsBox.addActionListener(e -> rebuild());
         marriagesBox.addActionListener(e -> rebuild());
-        straightBox.addActionListener(e -> rebuild());
+        lineStyleBox.addActionListener(e -> rebuild());
         canvas.setPersonClickHandler(this::setRoot);
 
         GedcomDropHandler drop = new GedcomDropHandler();
@@ -244,7 +247,12 @@ public final class MainWindow extends JFrame {
         bar.addSeparator();
         bar.add(portraitsBox);
         bar.add(marriagesBox);
-        bar.add(straightBox);
+        bar.addSeparator();
+        JLabel lineStyleLabel = new JLabel("Lines ");
+        lineStyleLabel.setToolTipText(lineStyleBox.getToolTipText());
+        lineStyleBox.setMaximumSize(lineStyleBox.getPreferredSize());
+        bar.add(lineStyleLabel);
+        bar.add(lineStyleBox);
         bar.add(Box.createHorizontalGlue());
         return bar;
     }
@@ -361,7 +369,7 @@ public final class MainWindow extends JFrame {
         int generations = generationsModel.getNumber().intValue();
         GenerationLayout.Settings settings = new GenerationLayout.Settings(portraitsBox.isSelected(),
                 marriagesBox.isSelected(), spacingSlider.getValue() / 100.0, compactModel.getNumber().intValue(),
-                straightBox.isSelected(), coupleGapModel.getNumber().doubleValue());
+                (LineStyle) lineStyleBox.getSelectedItem(), coupleGapModel.getNumber().doubleValue());
         BranchNode nodes = new TreeBuilder().build(root, mode, generations);
         TreeLayout layout = new GenerationLayout(settings).layout(nodes, mode);
         canvas.setPortraits(portraitsBox.isSelected());
@@ -415,6 +423,10 @@ public final class MainWindow extends JFrame {
                 "Export", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
             return;
         }
+        double scale = askExportScale(layout);
+        if (scale <= 0) {
+            return;
+        }
         Path out = target;
         boolean showPortraits = portraitsBox.isSelected();
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
@@ -422,7 +434,7 @@ public final class MainWindow extends JFrame {
         new SwingWorker<BufferedImage, Void>() {
             @Override
             protected BufferedImage doInBackground() throws IOException {
-                return TreeExporter.writePng(layout, portraits, EXPORT_SCALE, showPortraits, out);
+                return TreeExporter.writePng(layout, portraits, scale, showPortraits, out);
             }
 
             @Override
@@ -439,6 +451,29 @@ public final class MainWindow extends JFrame {
                 }
             }
         }.execute();
+    }
+
+    /** Asks for the width of the PNG (the height follows from the proportions); 0 if cancelled. */
+    private double askExportScale(TreeLayout layout) {
+        java.awt.geom.Rectangle2D b = layout.bounds();
+        int natural = (int) Math.ceil(b.getWidth());
+        SpinnerNumberModel widthModel = new SpinnerNumberModel(
+                Math.min(20_000, (int) Math.round(natural * EXPORT_SCALE)), 1, 20_000, 100);
+        JLabel heightLabel = new JLabel();
+        Runnable update = () -> heightLabel.setText(
+                (int) Math.ceil(widthModel.getNumber().doubleValue() / b.getWidth() * b.getHeight()) + " px");
+        update.run();
+        widthModel.addChangeListener(e -> update.run());
+        JPanel panel = new JPanel(new java.awt.GridLayout(2, 2, 8, 4));
+        panel.add(new JLabel("Width (px):"));
+        panel.add(new JSpinner(widthModel));
+        panel.add(new JLabel("Height (px):"));
+        panel.add(heightLabel);
+        if (JOptionPane.showConfirmDialog(this, panel, "Image size", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return 0;
+        }
+        return TreeExporter.scaleFor(layout, widthModel.getNumber().intValue(), 0, EXPORT_SCALE);
     }
 
     private void showError(String message) {
