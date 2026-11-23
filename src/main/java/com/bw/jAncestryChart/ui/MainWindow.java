@@ -71,6 +71,8 @@ public final class MainWindow extends JFrame {
     private final transient Action findAction;
 
     private transient FamilyTree tree;
+    /** The last choice in the export dialog: a PNG without background (remembered while the window is open). */
+    private boolean exportTransparent;
     private transient Person root;
     private transient Path currentFile;
 
@@ -542,7 +544,7 @@ public final class MainWindow extends JFrame {
             return;
         }
         Path out = target;
-        TreeRenderer.Options renderOptions = renderOptions();
+        TreeRenderer.Options renderOptions = renderOptions().withTransparentBackground(exportTransparent);
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         status.setText("Exporting " + out.getFileName() + " …");
         new SwingWorker<BufferedImage, Void>() {
@@ -569,7 +571,8 @@ public final class MainWindow extends JFrame {
 
     /**
      * Asks for the width of the PNG (the height follows from the proportions), at most as wide as an image
-     * the renderer can produce ({@link TreeRenderer#maxScale}); 0 if cancelled.
+     * the renderer can produce ({@link TreeRenderer#maxScale}), and whether its background is transparent
+     * ({@link #exportTransparent}); 0 if cancelled.
      */
     private double askExportScale(TreeLayout layout) {
         double chartWidth = layout.bounds().getWidth();
@@ -582,17 +585,21 @@ public final class MainWindow extends JFrame {
                 widthModel.getNumber().doubleValue() / chartWidth).height + " px");
         update.run();
         widthModel.addChangeListener(e -> update.run());
-        JPanel panel = new JPanel(new java.awt.GridLayout(3, 2, 8, 4));
+        JCheckBox transparent = new JCheckBox("Transparent background", exportTransparent);
+        transparent.setToolTipText("The PNG gets no background: the chart can be placed on paper or a picture");
+        JPanel panel = new JPanel(new java.awt.GridLayout(4, 2, 8, 4));
         panel.add(new JLabel("Width (px):"));
         panel.add(new JSpinner(widthModel));
         panel.add(new JLabel("Height (px):"));
         panel.add(heightLabel);
         panel.add(new JLabel("Largest possible:"));
         panel.add(new JLabel(largest.width + " × " + largest.height + " px"));
+        panel.add(transparent);
         if (JOptionPane.showConfirmDialog(this, panel, "Image size", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
             return 0;
         }
+        exportTransparent = transparent.isSelected();
         return TreeExporter.scaleFor(layout, widthModel.getNumber().intValue(), 0, EXPORT_SCALE);
     }
 

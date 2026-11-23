@@ -50,6 +50,13 @@ class ShootsTest {
         assertTrue(layout(1).leaves().size() > layout(0.1).leaves().size());
     }
 
+    /** A box without the rim at its border that leaves and twigs may cover. */
+    static Rectangle2D inside(BranchNode n) {
+        Rectangle2D b = n.bounds();
+        double in = Shoots.BOX_INSET;
+        return new Rectangle2D.Double(b.getX() + in, b.getY() + in, b.getWidth() - 2 * in, b.getHeight() - 2 * in);
+    }
+
     @Test
     void shootsNeverTouchABoxOrASeal() {
         for (double amount : new double[] {0.5, 1}) {
@@ -58,13 +65,50 @@ class ShootsTest {
                 Rectangle2D b = leaf.shape().getBounds2D();
                 assertTrue(layout.bounds().contains(b), "inside the chart");
                 for (BranchNode n : layout.nodes()) {
+                    // the rim at the border may be covered, the box itself not
                     Area overlap = new Area(leaf.shape());
-                    overlap.intersect(new Area(n.collisionBounds()));
+                    overlap.intersect(new Area(inside(n)));
                     assertTrue(overlap.isEmpty(), "a leaf covers " + n);
                 }
                 for (Couple c : layout.couples()) {
                     assertFalse(c.hasSeal() && b.intersects(c.sealBounds()), "a leaf covers a seal");
                 }
+            }
+        }
+    }
+
+    @Test
+    void shootsComeCloserToTheBoxesThanTheirMarginUsedToAllow() {
+        // leaves may now reach the border of a box (only its inside is protected): some lie within 6 px of one
+        TreeLayout layout = layout(1);
+        boolean close = layout.leaves().stream().anyMatch(leaf -> layout.nodes().stream().anyMatch(n -> {
+            Rectangle2D b = n.bounds();
+            Rectangle2D near = new Rectangle2D.Double(b.getX() - 6, b.getY() - 6, b.getWidth() + 12,
+                    b.getHeight() + 12);
+            return leaf.shape().intersects(near);
+        }));
+        assertTrue(close, "shoots fill the space up to the boxes");
+    }
+
+    @Test
+    void shootsNeverCrossTheLineBetweenPartnersStandingApart() {
+        TreeLayout layout = layout(1);
+        Couple divorced = layout.couples().stream().filter(c -> c.family().isDivorced()).findFirst().orElseThrow();
+        Rectangle2D line = new Rectangle2D.Double(divorced.first().x(), divorced.y() - 1,
+                divorced.second().x() - divorced.first().x(), 2);
+        for (Leaf leaf : layout.leaves()) {
+            Area overlap = new Area(leaf.shape());
+            overlap.intersect(new Area(line));
+            assertTrue(overlap.isEmpty(), "a leaf lies on the line between the divorced parents");
+        }
+        for (Limb twig : layout.limbs()) {
+            if (!twig.inFront() && twig.halfWidth(0) > 1.6 + 1e-9) {
+                continue;                      // the boughs themselves run where they must
+            }
+            for (int i = 0; i < twig.size(); i++) {
+                double r = twig.halfWidth(i);
+                assertFalse(line.intersects(twig.x(i) - r, twig.y(i) - r, 2 * r, 2 * r),
+                        "a twig crosses the line between the divorced parents");
             }
         }
     }

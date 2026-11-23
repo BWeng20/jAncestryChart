@@ -68,7 +68,8 @@ class CrownsTest {
             TreeLayout layout = layout(tree, TreeMode.ANCESTORS, 5, growth);
             assertFalse(layout.leaves().isEmpty());
             for (BranchNode n : layout.nodes()) {
-                Area box = new Area(n.collisionBounds());
+                // the rim at the border may be covered (by shoots), the box itself not
+                Area box = new Area(ShootsTest.inside(n));
                 for (Leaf leaf : layout.leaves()) {
                     Area overlap = new Area(leaf.shape());
                     overlap.intersect(box);

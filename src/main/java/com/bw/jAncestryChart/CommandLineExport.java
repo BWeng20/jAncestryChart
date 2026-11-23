@@ -57,7 +57,7 @@ final class CommandLineExport {
             }
             BufferedImage image = TreeExporter.writePng(layout, new PortraitCache(), scale,
                     new TreeRenderer.Options(options.portraits(), options.fillBranches(), options.boxes(),
-                            options.shading(), options.bark(), options.marriageLine()),
+                            options.shading(), options.bark(), options.marriageLine(), options.transparent()),
                     options.export());
             System.out.printf("Wrote %s (%d x %d px): %s – %d people in %d generations%n", options.export(),
                     image.getWidth(), image.getHeight(), layout.title(), layout.personCount(),

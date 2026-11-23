@@ -4,6 +4,7 @@ import com.bw.jAncestryChart.model.MediaReference;
 import com.bw.jAncestryChart.TestData;
 import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.GenerationLayout;
+import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeBuilder;
 import com.bw.jAncestryChart.layout.TreeLayout;
 import com.bw.jAncestryChart.layout.TreeMode;
@@ -61,6 +62,38 @@ class RenderTest {
             assertEquals(width, new TreeRenderer(new PortraitCache())
                     .renderImage(layout, scale, TreeRenderer.Options.defaults()).getWidth(), "width " + width);
         }
+    }
+
+    @Test
+    void transparentExportsHaveNoBackground() {
+        TreeRenderer renderer = new TreeRenderer(new PortraitCache());
+        for (LineStyle style : LineStyle.values()) {
+            BranchNode root = new TreeBuilder().build(TestData.sampleTree().person("I5").orElseThrow(),
+                    TreeMode.ANCESTORS, 8);
+            TreeLayout layout = new GenerationLayout(GenerationLayout.Settings.defaults().withLineStyle(style))
+                    .layout(root, TreeMode.ANCESTORS);
+            for (boolean fill : new boolean[] {true, false}) {
+                TreeRenderer.Options options = new TreeRenderer.Options(true, fill, true, 0.6, 0.35)
+                        .withTransparentBackground(true);
+                BufferedImage image = renderer.renderImage(layout, 1, options);
+                assertTrue(image.getColorModel().hasAlpha(), style + ": an image with transparency");
+                assertEquals(0, image.getRGB(0, 0) >>> 24, style + ": the corner is transparent");
+                int clear = 0;
+                int opaque = 0;
+                for (int y = 0; y < image.getHeight(); y += 2) {
+                    for (int x = 0; x < image.getWidth(); x += 2) {
+                        int alpha = image.getRGB(x, y) >>> 24;
+                        clear += alpha == 0 ? 1 : 0;
+                        opaque += alpha == 255 ? 1 : 0;
+                    }
+                }
+                assertTrue(clear > opaque, style + (fill ? "" : ", unfilled") + ": mostly background, now clear");
+                assertTrue(opaque > 100, style + ": the chart itself is drawn");
+            }
+        }
+        BufferedImage normal = new TreeRenderer(new PortraitCache()).renderImage(sampleLayout(), 1,
+                TreeRenderer.Options.defaults());
+        assertEquals(255, normal.getRGB(0, 0) >>> 24, "without the option the background is painted");
     }
 
     @Test

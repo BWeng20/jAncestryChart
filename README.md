@@ -42,6 +42,7 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
 | `--shoots <0..1>` | trunk lines: shoots with leaves growing from the wood into free space (default 0.5; 0 = none) |
 | `--shading`, `--bark` `<0..1>` | trunk lines: how round the wood is shaded and how strongly bark shows (defaults 0.6, 0.35) |
 | `--width <px>`, `--height <px>` | size of the exported PNG (override `--scale`; both: fitted into that box). At most 50 megapixels and 20000 px per side; larger requests are reduced, with a warning |
+| `--transparent` | export the PNG with a transparent background (*Transparent background* in the export dialog) |
 
 ## Using the window
 
@@ -50,7 +51,8 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
   return to the charts shown before, like in a web browser: after a person or the ancestors/descendants
   choice was changed. Their tooltips name the chart they lead to.
 * **Drag** to pan, **mouse wheel** or **+/-** to zoom, **double-click** empty space or **0** to fit.
-* Upper toolbar: Back/Forward, root person, ancestors/descendants, number of generations, fit, PNG export (Ctrl+E).
+* Upper toolbar: Back/Forward, root person, ancestors/descendants, number of generations, fit, PNG export (Ctrl+E;
+  the export dialog asks for the width and whether the background is transparent).
 * Lower toolbar: *Spacing*, *Compact from generation*, *Couple gap*, boxes, portraits and marriage seals on/off, *Tree options…*. GEDCOM files can also be dropped onto
   the window.
 * *Tree options* (View menu, Ctrl+T): a tool window beside the chart. *Lines*: the line style (Straight,
@@ -60,7 +62,8 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
   a thinner bough leaves the trunk) and *Twigs & leaves* (crowns where the tree ends: beyond the outermost
   boxes the wood branches into twigs with leaves, as far as the free space allows) and *Shoots* (small
   shoots with leaves that grow from the wood into the free areas of the chart, turned towards the light,
-  spread evenly and never onto a box). *Surface*: *Shading* (the wood is shaded round, lit from the left)
+  spread evenly; their leaves may reach into other leaves and over the rim of a box, but never onto the box itself,
+  a portrait, a seal or the line between partners, and their twigs never cross other twigs). *Surface*: *Shading* (the wood is shaded round, lit from the left)
   and *Bark* (fine lines of bark along the thicker branches). All of it is derived from the people's ids,
   so a chart always looks the same.
 * Hover a box for dates, places, occupation and partners. A small green bud means more generations

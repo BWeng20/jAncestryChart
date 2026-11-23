@@ -10,6 +10,7 @@ import com.bw.jAncestryChart.model.Family;
 import com.bw.jAncestryChart.model.Person;
 import com.bw.jAncestryChart.model.Sex;
 
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -46,7 +47,7 @@ public final class TreeRenderer {
      *                     to a partner further out), from {@value #MIN_MARRIAGE_LINE} to {@value #MAX_MARRIAGE_LINE}
      */
     public record Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
-                          double marriageLine) {
+                          double marriageLine, boolean transparent) {
 
         public static final double DEFAULT_SHADING = 0.6;
         public static final double DEFAULT_BARK = 0.35;
@@ -61,7 +62,13 @@ public final class TreeRenderer {
                     : Math.max(MIN_MARRIAGE_LINE, Math.min(MAX_MARRIAGE_LINE, marriageLine));
         }
 
-        /** With the marriage lines as wide as usual. */
+        /** On the usual background. */
+        public Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
+                       double marriageLine) {
+            this(portraits, fillBranches, boxes, shading, bark, marriageLine, false);
+        }
+
+        /** With the marriage lines as wide as usual, on the usual background. */
         public Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark) {
             this(portraits, fillBranches, boxes, shading, bark, DEFAULT_MARRIAGE_LINE);
         }
@@ -71,11 +78,19 @@ public final class TreeRenderer {
         }
 
         public Options withSurface(double shadingValue, double barkValue) {
-            return new Options(portraits, fillBranches, boxes, shadingValue, barkValue, marriageLine);
+            return new Options(portraits, fillBranches, boxes, shadingValue, barkValue, marriageLine, transparent);
         }
 
         public Options withMarriageLine(double value) {
-            return new Options(portraits, fillBranches, boxes, shading, bark, value);
+            return new Options(portraits, fillBranches, boxes, shading, bark, value, transparent);
+        }
+
+        /**
+         * Rendered images without a background (transparent, for placing the chart on paper or a picture of
+         * one's own); the window always shows the background.
+         */
+        public Options withTransparentBackground(boolean value) {
+            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, value);
         }
     }
 
@@ -175,22 +190,19 @@ public final class TreeRenderer {
         }
         // the wood first, then the twigs of the crowns in front of it (where a crown reaches over a bough,
         // its twigs show like its leaves), then the leaves
-        paintWood(g, back, options);
-        paintWood(g, front, options);
+        paintWood(g, back, options, null);
+        // big branches in front are not painted inside the wood they grow from: they end along its edge
+        paintWood(g, front, options, layout.woodInside());
         paintLeaves(g, layout.leaves(), fill);
     }
 
-    /** Outlines, filling, shading and bark of a group of limbs, which together show as one shape. */
-    private static void paintWood(Graphics2D g, List<Limb> limbs, Options options) {
-        // limbs growing out of other wood (big branches) are not painted inside it: they end along its edge
-        java.awt.geom.Area inside = new java.awt.geom.Area();
-        for (Limb limb : limbs) {
-            if (limb.inside() != null) {
-                inside.add(new java.awt.geom.Area(limb.inside()));
-            }
-        }
+    /**
+     * Outlines, filling, shading and bark of a group of limbs, which together show as one shape; nothing is
+     * painted within {@code inside} (may be {@code null}).
+     */
+    private static void paintWood(Graphics2D g, List<Limb> limbs, Options options, java.awt.geom.Area inside) {
         Shape clip = g.getClip();
-        if (!inside.isEmpty()) {
+        if (inside != null && !inside.isEmpty()) {
             java.awt.geom.Area visible = new java.awt.geom.Area(clip != null ? clip
                     : new java.awt.geom.Rectangle2D.Double(-1e7, -1e7, 2e7, 2e7));
             visible.subtract(inside);
@@ -207,10 +219,17 @@ public final class TreeRenderer {
         for (Limb limb : limbs) {
             g.draw(limb.stroke());
         }
+        // filling covers the edges inside the tree; unfilled wood is filled with the background (on a
+        // transparent image: cleared to nothing), so that only the outer edge stays
+        java.awt.Composite composite = g.getComposite();
+        if (!fill && options.transparent()) {
+            g.setComposite(AlphaComposite.Clear);
+        }
         g.setColor(fill ? WOOD : BACKGROUND);
         for (Limb limb : limbs) {
             g.fill(limb.outline());
         }
+        g.setComposite(composite);
         if (fill) {
             double scale = Math.sqrt(Math.abs(g.getTransform().getDeterminant()));
             if (options.shading() > 0) {
@@ -336,11 +355,14 @@ public final class TreeRenderer {
         Dimension size = imageSize(layout, s);
         int w = size.width;
         int h = size.height;
-        BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image = new BufferedImage(w, h,
+                options.transparent() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         try {
             applyQualityHints(g);
-            paintBackground(g, w, h);
+            if (!options.transparent()) {
+                paintBackground(g, w, h);
+            }
             g.scale(s, s);
             g.translate(-b.getX(), -b.getY());
             paint(g, layout, options, null);

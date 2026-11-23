@@ -2,8 +2,12 @@ package com.bw.jAncestryChart.layout;
 
 import com.bw.jAncestryChart.model.Person;
 
+import java.awt.Shape;
+import java.awt.geom.Area;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -22,6 +26,7 @@ public final class TreeLayout {
     private final Supplier<Path2D> treeShapeSource;
     private Path2D treeShape;
     private final List<Limb> limbs;
+    private Area woodInside;
     private final List<Leaf> leaves;
 
     TreeLayout(BranchNode root, TreeMode mode, List<BranchNode> nodes, List<Couple> couples, List<Path2D> links,
@@ -82,6 +87,25 @@ public final class TreeLayout {
      */
     public List<Limb> limbs() {
         return limbs;
+    }
+
+    /**
+     * The parts of limbs that lie inside the wood they grow from ({@link Limb#inside()}), merged: there the
+     * wood they grow from shows, not they. Merged once, when first asked for (painting needs it every time).
+     */
+    public synchronized Area woodInside() {
+        if (woodInside == null) {
+            List<Shape> pieces = new ArrayList<>();
+            for (Limb limb : limbs) {
+                if (limb.inside() != null) {
+                    pieces.add(limb.inside());
+                }
+            }
+            // neighbours first: merging pieces that lie close together keeps the intermediate areas small
+            pieces.sort(Comparator.comparingDouble((Shape piece) -> piece.getBounds2D().getCenterX()));
+            woodInside = GenerationLayout.merge(pieces, 0, pieces.size());
+        }
+        return woodInside;
     }
 
     /** The leaves of the crowns where the tree ends (trunk style; empty otherwise). */

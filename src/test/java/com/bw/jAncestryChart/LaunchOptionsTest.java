@@ -66,6 +66,12 @@ class LaunchOptionsTest {
     }
 
     @Test
+    void transparentBackground() {
+        assertFalse(LaunchOptions.parse(new String[0]).transparent());
+        assertTrue(LaunchOptions.parse(new String[] {"--transparent"}).transparent());
+    }
+
+    @Test
     void boxesCanBeSwitchedOff() {
         assertTrue(LaunchOptions.parse(new String[0]).boxes());
         assertFalse(LaunchOptions.parse(new String[] {"--no-boxes"}).boxes());

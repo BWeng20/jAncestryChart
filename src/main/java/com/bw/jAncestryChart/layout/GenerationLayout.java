@@ -1046,7 +1046,7 @@ public final class GenerationLayout {
      * Union of {@code pieces[from, to)}, merged in halves: adding many shapes one by one to a growing area
      * gets slow, merging pairs of similar size stays fast.
      */
-    private static Area merge(List<Shape> pieces, int from, int to) {
+    static Area merge(List<Shape> pieces, int from, int to) {
         if (to - from == 0) {
             return new Area();
         }

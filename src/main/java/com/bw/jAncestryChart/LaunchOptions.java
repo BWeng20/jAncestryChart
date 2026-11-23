@@ -15,7 +15,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                             LineStyle lineStyle, double coupleGap, boolean fillBranches,
                             double thickness, double lineWidth, double marriageLine, boolean boxes, double sway, double irregularity,
                             double collar, double foliage, double shoots, double shading, double bark,
-                            boolean help) {
+                            boolean transparent, boolean help) {
 
     public static final String USAGE = """
             Usage: java -jar jAncestryChart.jar.jar [options] [file.ged]
@@ -62,6 +62,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
               --width <px>          width of the exported PNG (overrides --scale)
               --height <px>         height of the exported PNG (overrides --scale; with --width
                                     the chart is fitted into that box, keeping its proportions)
+              --transparent         export the PNG with a transparent background
               -h, --help            show this help
             """;
 
@@ -92,6 +93,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         double shoots = Growth.DEFAULT_SHOOTS;
         double shading = TreeRenderer.Options.DEFAULT_SHADING;
         double bark = TreeRenderer.Options.DEFAULT_BARK;
+        boolean transparent = false;
         boolean help = false;
 
         for (int i = 0; i < args.length; i++) {
@@ -112,6 +114,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                 case "--line-width" -> lineWidth = number(value(args, ++i, a), a, 0.5, 8);
                 case "--marriage-line" -> marriageLine = number(value(args, ++i, a), a, 0.5, 8);
                 case "--no-boxes" -> boxes = false;
+                case "--transparent" -> transparent = true;
                 case "--sway" -> sway = number(value(args, ++i, a), a, 0, 1);
                 case "--irregularity" -> irregularity = number(value(args, ++i, a), a, 0, 1);
                 case "--collar" -> collar = number(value(args, ++i, a), a, 0, 1);
@@ -141,7 +144,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         }
         return new LaunchOptions(file, root, mode, generations, export, scale, width, height, portraits, spacing, marriages,
                 compactFrom, lineStyle, coupleGap, fillBranches, thickness, lineWidth, marriageLine, boxes, sway,
-                irregularity, collar, foliage, shoots, shading, bark, help);
+                irregularity, collar, foliage, shoots, shading, bark, transparent, help);
     }
 
     private static String value(String[] args, int index, String option) {
