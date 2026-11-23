@@ -1,5 +1,6 @@
 package com.bw.jAncestryChart;
 
+import com.bw.jAncestryChart.layout.ChartShape;
 import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeMode;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,14 @@ class LaunchOptionsTest {
     }
 
     @Test
+    void parsesLanguage() {
+        assertNull(LaunchOptions.parse(new String[0]).language(), "the system's language");
+        assertEquals(java.util.Locale.GERMAN, LaunchOptions.parse(new String[] {"--lang", "de"}).language());
+        assertEquals(java.util.Locale.ENGLISH, LaunchOptions.parse(new String[] {"--lang", "EN"}).language());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--lang", "xx"}));
+    }
+
+    @Test
     void parsesLineStyles() {
         assertEquals(LineStyle.STRAIGHT, LaunchOptions.parse(new String[] {"--lines", "straight"}).lineStyle());
         assertEquals(LineStyle.BENT, LaunchOptions.parse(new String[] {"--lines", "bent"}).lineStyle());
@@ -90,6 +99,14 @@ class LaunchOptionsTest {
         assertEquals(0.4, o.shading());
         assertEquals(0.5, o.bark());
         assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--sway", "2"}));
+    }
+
+    @Test
+    void parsesLayout() {
+        assertEquals(ChartShape.STANDARD, LaunchOptions.parse(new String[0]).shape());
+        assertEquals(ChartShape.FAN, LaunchOptions.parse(new String[] {"--layout", "fan"}).shape());
+        assertEquals(ChartShape.STANDARD, LaunchOptions.parse(new String[] {"--layout", "standard"}).shape());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--layout", "round"}));
     }
 
     @Test

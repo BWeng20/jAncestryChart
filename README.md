@@ -32,6 +32,7 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
 | `--couple-gap <0..100>` | gap in pixels between the wide boxes of a married couple (default 12; narrow boxes always touch) |
 | `--lines straight\|bent\|curved\|trunk` | how parents and children are connected (default `straight`, see below); `--bent-lines` and `--curved-lines` are short forms |
 | `--export <file.png>`, `--scale <f>` | headless PNG export and its resolution factor |
+| `--layout standard\|fan` | trunk lines: generations in straight rows (default) or in half-rings around the person, like a tree crown (*Layout* in *Tree options*) |
 | `--line-width <px>` | straight, bent and curved lines: their width, 0.5 to 8 (default 1.5; *Line width* in *Tree options*) |
 | `--marriage-line <px>` | width of the lines between partners standing apart (and of brackets), 0.5 to 8 (default 1.6; *Marriage line* in *Tree options*) |
 | `--no-fill` | trunk lines: draw only the outlines of the branches (*Fill the wood* in *Tree options*) |
@@ -43,6 +44,7 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
 | `--shading`, `--bark` `<0..1>` | trunk lines: how round the wood is shaded and how strongly bark shows (defaults 0.6, 0.35) |
 | `--width <px>`, `--height <px>` | size of the exported PNG (override `--scale`; both: fitted into that box). At most 50 megapixels and 20000 px per side; larger requests are reduced, with a warning |
 | `--transparent` | export the PNG with a transparent background (*Transparent background* in the export dialog) |
+| `--lang en\|de` | language of the window, the messages and the chart titles (default: the system's language; English if there is no translation for it) |
 
 ## Using the window
 
@@ -56,7 +58,7 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
 * Lower toolbar: *Spacing*, *Compact from generation*, *Couple gap*, boxes, portraits and marriage seals on/off, *Tree options…*. GEDCOM files can also be dropped onto
   the window.
 * *Tree options* (View menu, Ctrl+T): a tool window beside the chart. *Lines*: the line style (Straight,
-  Bent, Curved or Trunk), for the first three the *Line width*, for all the *Marriage line* (the line between partners
+  Bent, Curved or Trunk), for Trunk the *Layout* (*Standard* rows or *Fan chart*, see below), for the first three the *Line width*, for all the *Marriage line* (the line between partners
   standing apart), for Trunk *Fill the wood* and *Thickness*. For Trunk also *Wood shape*:
   *Sway* (a gentle, irregular sideways wave), *Irregular thickness*, *Branch collar* (the swelling where
   a thinner bough leaves the trunk) and *Twigs & leaves* (crowns where the tree ends: beyond the outermost
@@ -118,6 +120,17 @@ children goes down through the gap between the two partners, which grows if the 
   the line to the children rises from it between the two boxes. A third or later partner is reached by a
   bracket below the partner in between (away from the children). In a Trunk chart the wood rises from the
   root person like a real tree, with the crowns of twigs and leaves at the top.
+* **Fan chart** (Trunk only: *Layout* in *Tree options*, `--layout fan`). The person stays at the foot
+  and every further generation stands on a half-ring around a point just above them, like a tree crown;
+  the outer generations, which hold the most people, get the longest rings. The boxes turn to face
+  outwards (narrow boxes on the left half read downwards, so no text stands on its head). Each person
+  stands in the middle of their own ancestors (or descendants), as in a classic fan chart; a ring lies
+  just far enough out for its boxes to keep their gaps at their inner edges, where turned boxes come
+  closest, and moves further out where it is crowded, so that nobody is pushed more than about 15° from
+  their place. Partners without room for a seal between them stand close, with the seal at their inner
+  edge; otherwise a line along the ring joins them. The wood is grown between the places the boxes will
+  have, with the rows spaced like the rings, and then bent into the fan, so it keeps its shape; crowns
+  turn with their box, and shoots grow towards the light from outside.
 * **Compact generations.** From generation 4 on (*Compact from generation* / `--compact-from`) the boxes
   are narrow and upright (portrait on top if there is one, names written upwards), and the seal shows only the year.
   This roughly halves the width of the outer rows.
@@ -157,3 +170,11 @@ Base package: `com.bw.jAncestryChart`.
 | `layout` | `TreeBuilder` (who is shown, incl. partner boxes) and `GenerationLayout` (where): one row per generation, couples side by side, subtrees packed by their row outlines from both sides, compact outer rows; `Couple` holds each marriage |
 | `render` | Java2D painting of boxes, couples and lines; portrait cache, PNG export |
 | `ui` | Swing window, canvas with pan/zoom, person search |
+
+### Languages
+
+All texts the user sees are in `src/main/resources/i18n`: `messages.properties` (English) and
+`messages_de.properties` (German), read through `I18n.tr(key, args...)`; the longer command-line help is in
+`usage.txt` / `usage_de.txt`. Every text is a `java.text.MessageFormat` pattern, so a single quote is written
+`''`. To add a language, copy both English files with the language code as suffix, translate them and add the
+`Locale` to `I18n.SUPPORTED`; `I18nTest` checks that every language has every text.

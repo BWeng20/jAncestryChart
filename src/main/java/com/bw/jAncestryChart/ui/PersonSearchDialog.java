@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.ui;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jAncestryChart.model.FamilyTree;
 import com.bw.jAncestryChart.model.Person;
 
@@ -40,7 +42,7 @@ final class PersonSearchDialog extends JDialog {
     private transient Person chosen;
 
     private PersonSearchDialog(Window owner, FamilyTree tree, Person current) {
-        super(owner, "Choose the person the chart is about", ModalityType.APPLICATION_MODAL);
+        super(owner, tr("search.title"), ModalityType.APPLICATION_MODAL);
         this.tree = tree;
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer(new DefaultListCellRenderer() {

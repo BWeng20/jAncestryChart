@@ -1,5 +1,8 @@
 package com.bw.jAncestryChart;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
+import com.bw.jAncestryChart.layout.ChartShape;
 import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.Growth;
 import com.bw.jAncestryChart.layout.LineStyle;
@@ -7,64 +10,21 @@ import com.bw.jAncestryChart.layout.TreeMode;
 import com.bw.jAncestryChart.render.TreeRenderer;
 
 import java.nio.file.Path;
+import java.util.Locale;
 
 /** Command-line options. */
 public record LaunchOptions(Path file, String root, TreeMode mode, int generations, Path export, double scale,
                             int width, int height,
                             boolean portraits, double spacing, boolean marriages, int compactFrom,
-                            LineStyle lineStyle, double coupleGap, boolean fillBranches,
+                            LineStyle lineStyle, ChartShape shape, double coupleGap, boolean fillBranches,
                             double thickness, double lineWidth, double marriageLine, boolean boxes, double sway, double irregularity,
                             double collar, double foliage, double shoots, double shading, double bark,
-                            boolean transparent, boolean help) {
+                            boolean transparent, Locale language, boolean help) {
 
-    public static final String USAGE = """
-            Usage: java -jar jAncestryChart.jar.jar [options] [file.ged]
-
-              file.ged              GEDCOM 7 file to open
-              --root <id|name>      person the chart is about, e.g. I5 or "Brigitte Klapper"
-                                    (default: the person with the most known ancestors)
-              --mode <mode>         ancestors (default) or descendants
-              --generations <n>     how many generations to show (default 8)
-              --spacing <0.5..3>    distance between generations and neighbours (default 1)
-              --compact-from <n>    narrow upright boxes from generation n on
-                                    (default 4)
-              --no-portraits        do not draw portraits
-              --no-marriages        do not paint marriage seals
-              --couple-gap <px>     gap between the wide boxes of a married couple, 0..100
-                                    (default 12; narrow boxes always touch)
-              --lines <style>       how parents and children are connected:
-                                      straight  parents right above their child (default)
-                                      bent      married parents always touch, right-angled
-                                                lines bend to reach them
-                                      curved    like bent, with smooth tree-like branches
-                                      trunk     like bent, with wooden boughs that grow along
-                                                their own curves, share their trunk and get
-                                                thinner towards the outer generations
-              --line-width <px>     straight, bent and curved lines: their width, 0.5..8
-                                    (default 1.5)
-              --marriage-line <px>  width of the lines between partners standing apart,
-                                    0.5..8 (default 1.6)
-              --no-fill             trunk lines: draw only the outlines of the branches
-              --no-boxes            draw only the tree, without the boxes of the people
-              --sway <0..1>         trunk lines: irregular sideways wave of the branches (0.5)
-              --irregularity <0..1> trunk lines: irregular thickness of the branches (0.4)
-              --collar <0..1>       trunk lines: swelling where thin boughs leave (0.5)
-              --foliage <0..1>      trunk lines: twigs and leaves where the tree ends (0.6)
-              --shoots <0..1>       trunk lines: shoots with leaves in free space (0.5)
-              --shading <0..1>      trunk lines: how round the wood is shaded (0.6)
-              --bark <0..1>         trunk lines: how strongly bark shows (0.35)
-              --thickness <0.25..4> trunk lines: factor for the width of the
-                                    branches (default 1)
-              --bent-lines          same as --lines bent
-              --curved-lines        same as --lines curved
-              --export <file.png>   render the chart into a PNG file and exit (no window)
-              --scale <factor>      resolution factor for --export (default 2)
-              --width <px>          width of the exported PNG (overrides --scale)
-              --height <px>         height of the exported PNG (overrides --scale; with --width
-                                    the chart is fitted into that box, keeping its proportions)
-              --transparent         export the PNG with a transparent background
-              -h, --help            show this help
-            """;
+    /** The command-line help in the user's language. */
+    public static String usage() {
+        return I18n.text("usage");
+    }
 
     public static LaunchOptions parse(String[] args) {
         Path file = null;
@@ -80,6 +40,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         boolean marriages = true;
         int compactFrom = 4;
         LineStyle lineStyle = LineStyle.STRAIGHT;
+        ChartShape shape = ChartShape.STANDARD;
         double coupleGap = 12;
         boolean fillBranches = true;
         double thickness = 1;
@@ -94,6 +55,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         double shading = TreeRenderer.Options.DEFAULT_SHADING;
         double bark = TreeRenderer.Options.DEFAULT_BARK;
         boolean transparent = false;
+        Locale language = null;
         boolean help = false;
 
         for (int i = 0; i < args.length; i++) {
@@ -110,11 +72,13 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                 case "--no-portraits" -> portraits = false;
                 case "--no-marriages" -> marriages = false;
                 case "--lines" -> lineStyle = LineStyle.parse(value(args, ++i, a));
+                case "--layout" -> shape = ChartShape.parse(value(args, ++i, a));
                 case "--no-fill" -> fillBranches = false;
                 case "--line-width" -> lineWidth = number(value(args, ++i, a), a, 0.5, 8);
                 case "--marriage-line" -> marriageLine = number(value(args, ++i, a), a, 0.5, 8);
                 case "--no-boxes" -> boxes = false;
                 case "--transparent" -> transparent = true;
+                case "--lang" -> language = I18n.parseLanguage(value(args, ++i, a));
                 case "--sway" -> sway = number(value(args, ++i, a), a, 0, 1);
                 case "--irregularity" -> irregularity = number(value(args, ++i, a), a, 0, 1);
                 case "--collar" -> collar = number(value(args, ++i, a), a, 0, 1);
@@ -130,26 +94,26 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                 case "--compact-from" -> compactFrom = (int) number(value(args, ++i, a), a, 1, 100);
                 default -> {
                     if (a.startsWith("-")) {
-                        throw new IllegalArgumentException("Unknown option: " + a);
+                        throw new IllegalArgumentException(tr("cli.unknownOption", a));
                     }
                     if (file != null) {
-                        throw new IllegalArgumentException("Only one GEDCOM file can be given");
+                        throw new IllegalArgumentException(tr("cli.oneFile"));
                     }
                     file = Path.of(a);
                 }
             }
         }
         if (export != null && file == null) {
-            throw new IllegalArgumentException("--export needs a GEDCOM file");
+            throw new IllegalArgumentException(tr("cli.exportNeedsFile"));
         }
         return new LaunchOptions(file, root, mode, generations, export, scale, width, height, portraits, spacing, marriages,
-                compactFrom, lineStyle, coupleGap, fillBranches, thickness, lineWidth, marriageLine, boxes, sway,
-                irregularity, collar, foliage, shoots, shading, bark, transparent, help);
+                compactFrom, lineStyle, shape, coupleGap, fillBranches, thickness, lineWidth, marriageLine, boxes, sway,
+                irregularity, collar, foliage, shoots, shading, bark, transparent, language, help);
     }
 
     private static String value(String[] args, int index, String option) {
         if (index >= args.length) {
-            throw new IllegalArgumentException(option + " needs a value");
+            throw new IllegalArgumentException(tr("cli.needsValue", option));
         }
         return args[index];
     }
@@ -159,10 +123,10 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         try {
             v = Double.parseDouble(text);
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(option + " expects a number, not '" + text + "'");
+            throw new IllegalArgumentException(tr("cli.notANumber", option, text));
         }
         if (v < min || v > max) {
-            throw new IllegalArgumentException(option + " must be between " + fmt(min) + " and " + fmt(max));
+            throw new IllegalArgumentException(tr("cli.outOfRange", option, fmt(min), fmt(max)));
         }
         return v;
     }

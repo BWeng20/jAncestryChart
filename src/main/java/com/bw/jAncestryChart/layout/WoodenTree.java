@@ -64,6 +64,8 @@ final class WoodenTree {
     private final Growth growth;
     /** The crowns to grow once all wood is known (they share the space between them). */
     private final List<Crowns.Request> crowns = new ArrayList<>();
+    /** The box every crown grows out of. */
+    private final List<BranchNode> crownBoxes = new ArrayList<>();
     /** Every bough (the wood between the boxes): shoots may grow from them. */
     private final List<Limb> boughs = new ArrayList<>();
     /** The limb that runs through a person's box. */
@@ -107,11 +109,32 @@ final class WoodenTree {
      * its neighbours ({@link Crowns#growAll}).
      */
     void growCrowns(List<Limb> limbs, List<Leaf> leaves) {
+        growCrowns(limbs, leaves, null, null);
+    }
+
+    /**
+     * As above; {@code twigBoxes} and {@code leafBoxes} (if not {@code null}) receive the box every twig and
+     * leaf of a crown grows out of.
+     */
+    void growCrowns(List<Limb> limbs, List<Leaf> leaves, Map<Limb, BranchNode> twigBoxes,
+                    Map<Leaf, BranchNode> leafBoxes) {
         List<Rectangle2D> obstacles = new ArrayList<>();
         for (BranchNode n : boxes) {
             obstacles.add(n.collisionBounds());
         }
-        Crowns.growAll(crowns, growth.foliage(), obstacles, limbs, leaves);
+        List<Limb> twigs = new ArrayList<>();
+        List<Leaf> crownLeaves = new ArrayList<>();
+        List<Integer> twigOwners = new ArrayList<>();
+        List<Integer> leafOwners = new ArrayList<>();
+        Crowns.growAll(crowns, growth.foliage(), obstacles, twigs, crownLeaves, twigOwners, leafOwners);
+        limbs.addAll(twigs);
+        leaves.addAll(crownLeaves);
+        for (int i = 0; twigBoxes != null && i < twigs.size(); i++) {
+            twigBoxes.put(twigs.get(i), crownBoxes.get(twigOwners.get(i)));
+        }
+        for (int i = 0; leafBoxes != null && i < crownLeaves.size(); i++) {
+            leafBoxes.put(crownLeaves.get(i), crownBoxes.get(leafOwners.get(i)));
+        }
     }
 
     /** Every bough built so far (not the twigs of crowns). */
@@ -160,6 +183,7 @@ final class WoodenTree {
             if (crown) {
                 crowns.add(new Crowns.Request(p.x, fork(p), p.y - p.height / 2, -1, tip, room(p, -1), p.width / 2,
                         beside(p, -1, -1), beside(p, 1, -1), seed(p)));
+                crownBoxes.add(p);
             }
         }
         links.add(new Path2D.Double(fork));
@@ -218,6 +242,7 @@ final class WoodenTree {
                 if (crown) {
                     crowns.add(new Crowns.Request(c.x, exitY, c.y + c.height / 2, 1, tip, room(c, 1), c.width / 2,
                             beside(c, -1, 1), beside(c, 1, 1), seed(c)));
+                    crownBoxes.add(c);
                 }
             }
             links.add(new Path2D.Double(fork));

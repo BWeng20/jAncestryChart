@@ -380,6 +380,7 @@ public final class TreeRenderer {
         try {
             double scale = LabelGeometry.scale(node);
             g2.translate(node.x(), node.y());
+            g2.rotate(node.angle());               // in a fan chart the box faces outwards
             g2.scale(scale, scale);
             double w = node.width() / scale;
             double h = node.height() / scale;
@@ -405,7 +406,8 @@ public final class TreeRenderer {
             boolean slot = LabelGeometry.hasPortraitSlot(node, showPortraits);
             Color frame = root ? GOLD : accent;
             if (node.isNarrow()) {
-                paintNarrowContent(g2, person, w, top, slot, frame);
+                // on the left half of a fan the text would stand on its head: there it reads downwards
+                paintNarrowContent(g2, person, w, top, slot, frame, node.angle() < 0);
                 if (node.isTruncated()) {
                     paintBud(g2, top - (slot ? LabelGeometry.PORTRAIT_OUT : 0));
                 }
@@ -441,8 +443,11 @@ public final class TreeRenderer {
     /**
      * Content of a narrow upright box: the portrait on top (sticking out above), then the given names in
      * up to two lines, the surname (shrunk to fit) and the years, all centred.
+     *
+     * @param downwards the text reads from top to bottom (otherwise from bottom to top)
      */
-    private void paintNarrowContent(Graphics2D g, Person person, double w, double top, boolean slot, Color frame) {
+    private void paintNarrowContent(Graphics2D g, Person person, double w, double top, boolean slot, Color frame,
+                                    boolean downwards) {
         double textTop = top;
         if (slot) {
             paintPortrait(g, person, new Ellipse2D.Double(-LabelGeometry.PORTRAIT_WIDTH / 2,
@@ -457,23 +462,30 @@ public final class TreeRenderer {
                 ? person.fullName() : person.surname();
         double step = 16;
         int columns = given.size() + 2;
-        double x = -step * (columns - 1) / 2 + 4.5; // + half a text height: the baseline is right of the glyphs
+        // the first line is the leftmost column when reading upwards, the rightmost when reading downwards;
+        // + half a text height: the baseline lies beside the glyphs
+        double way = downwards ? -1 : 1;
+        double x = way * (-step * (columns - 1) / 2 + 4.5);
         double middle = textTop + LabelGeometry.NARROW_TEXT / 2;
         for (String line : given) {
-            rotatedText(g, line, fonts.given, MUTED, x, middle, max);
-            x += step;
+            rotatedText(g, line, fonts.given, MUTED, x, middle, max, downwards);
+            x += way * step;
         }
-        rotatedText(g, surname, shrunk(g, fonts.surname.deriveFont(14f), surname, max, 10.5f), INK, x, middle, max);
-        x += step;
-        rotatedText(g, person.lifeSpan(), fonts.years, MUTED, x, middle, max);
+        rotatedText(g, surname, shrunk(g, fonts.surname.deriveFont(14f), surname, max, 10.5f), INK, x, middle, max,
+                downwards);
+        x += way * step;
+        rotatedText(g, person.lifeSpan(), fonts.years, MUTED, x, middle, max, downwards);
     }
 
-    /** Text turned by 90 degrees (reading upwards), centred on the point {@code (x, middleY)}. */
+    /**
+     * Text turned by 90 degrees (reading upwards, or downwards if asked for), centred on the point
+     * {@code (x, middleY)}.
+     */
     private void rotatedText(Graphics2D g, String s, Font font, Color color, double x, double middleY,
-                             double maxWidth) {
+                             double maxWidth, boolean downwards) {
         AffineTransform saved = g.getTransform();
         g.translate(x, middleY);
-        g.rotate(-Math.PI / 2);
+        g.rotate(downwards ? Math.PI / 2 : -Math.PI / 2);
         text(g, s, font, color, 0, 0, maxWidth, true);
         g.setTransform(saved);
     }
@@ -576,6 +588,14 @@ public final class TreeRenderer {
             g.draw(c.bracket());
             return;
         }
+        if (c.line() != null) {
+            if (!c.glued()) {
+                g.setColor(c.hasSeal() ? GOLD : LINK);
+                g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.draw(c.line());        // in a fan chart it follows the ring
+            }
+            return;
+        }
         double from = c.first().x() + c.first().width() / 2;
         double to = c.second().x() - c.second().width() / 2;
         if (to - from < 0.5) {
@@ -594,6 +614,8 @@ public final class TreeRenderer {
         double textWidth = label.isEmpty() ? 0 : font.getStringBounds(label, g.getFontRenderContext()).getWidth();
         double h = LabelGeometry.BADGE_HEIGHT;
         double w = textWidth > 0 ? 27 + textWidth + 8 : 26;
+        AffineTransform saved = g.getTransform();
+        g.rotate(couple.angle(), couple.x(), couple.y());     // in a fan chart the seal turns with its ring
         double x = couple.x();
         double y = couple.y() - h / 2;
         RoundRectangle2D pill = new RoundRectangle2D.Double(x - w / 2, y, w, h, h, h);
@@ -611,6 +633,7 @@ public final class TreeRenderer {
             g.setColor(INK);
             g.drawString(label, (float) (x - w / 2 + 23), (float) (cy + 3.6));
         }
+        g.setTransform(saved);
     }
 
     /** Two interlocking wedding rings (drawn apart and crossed out for a divorce). */

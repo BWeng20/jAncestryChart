@@ -91,6 +91,22 @@ public final class Limb {
         this.inside = inside != null ? inside : parent == null || hidden <= 0 ? null : insideOf(parent);
     }
 
+    /** This limb moved, turned (or mirrored) by {@code t}; it keeps its width. */
+    Limb transformed(AffineTransform t) {
+        double[] tx = new double[x.length];
+        double[] ty = new double[y.length];
+        double[] p = new double[2];
+        for (int i = 0; i < x.length; i++) {
+            p[0] = x[i];
+            p[1] = y[i];
+            t.transform(p, 0, p, 0, 1);
+            tx[i] = p[0];
+            ty[i] = p[1];
+        }
+        return new Limb(tx, ty, half, seed, front, hidden, null,
+                inside == null ? null : t.createTransformedShape(inside));
+    }
+
     /** This limb upside down (y to -y). */
     Limb mirrored() {
         double[] my = new double[y.length];
@@ -118,7 +134,7 @@ public final class Limb {
         }
         double inset = Math.min(0.5, INSET / Math.max(1e-9, parentHalf));
         Area area = new Area(outline());
-        area.intersect(new Area(parent.band(-1 + inset, 1 - inset)));
+        area.intersect(new Area(parent.bandNear(-1 + inset, 1 - inset, 0, area.getBounds2D())));
         return area;
     }
 
@@ -162,7 +178,7 @@ public final class Limb {
      * from where it leaves the parent, so no line runs across the parent's wood.
      */
     Limb joinedTo(Limb parent) {
-        Path2D body = parent.outline();
+        Path2D body = parent.bandNear(-1, 1, BAND_OVERRUN, outline().getBounds2D());
         double length = 0;
         for (int i = 1; i < x.length; i++) {
             double step = Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
@@ -321,24 +337,56 @@ public final class Limb {
      * of two limbs that meet then overlap a little instead of leaving a faint seam where they touch.
      */
     private Path2D band(double from, double to, double overrun) {
+        return band(from, to, overrun, 0, x.length - 1);
+    }
+
+    /**
+     * The strip between two offsets along the points {@code first} to {@code last} only (reaching
+     * {@code overrun} further where these are the limb's own ends).
+     */
+    private Path2D band(double from, double to, double overrun, int first, int last) {
         int n = x.length;
-        double sx = ny[0] * overrun;                  // the tangent is the normal turned back by 90 degrees
-        double sy = -nx[0] * overrun;
-        double ex = ny[n - 1] * overrun;
-        double ey = -nx[n - 1] * overrun;
+        double so = first == 0 ? overrun : 0;
+        double eo = last == n - 1 ? overrun : 0;
+        double sx = ny[first] * so;                   // the tangent is the normal turned back by 90 degrees
+        double sy = -nx[first] * so;
+        double ex = ny[last] * eo;
+        double ey = -nx[last] * eo;
         Path2D.Double p = new Path2D.Double(Path2D.WIND_NON_ZERO);
-        p.moveTo(px(0, from) - sx, py(0, from) - sy);
-        for (int i = 1; i < n - 1; i++) {
+        p.moveTo(px(first, from) - sx, py(first, from) - sy);
+        for (int i = first + 1; i < last; i++) {
             p.lineTo(px(i, from), py(i, from));
         }
-        p.lineTo(px(n - 1, from) + ex, py(n - 1, from) + ey);
-        p.lineTo(px(n - 1, to) + ex, py(n - 1, to) + ey);
-        for (int i = n - 2; i >= 1; i--) {
+        p.lineTo(px(last, from) + ex, py(last, from) + ey);
+        p.lineTo(px(last, to) + ex, py(last, to) + ey);
+        for (int i = last - 1; i > first; i--) {
             p.lineTo(px(i, to), py(i, to));
         }
-        p.lineTo(px(0, to) - sx, py(0, to) - sy);
+        p.lineTo(px(first, to) - sx, py(first, to) - sy);
         p.closePath();
         return p;
+    }
+
+    /**
+     * The strip between two offsets, only the part of the limb near the area {@code near} (a long limb is
+     * cut short: shapes made of it stay small, and working with them fast).
+     */
+    private Path2D bandNear(double from, double to, double overrun, java.awt.geom.Rectangle2D near) {
+        int first = -1;
+        int last = -1;
+        for (int i = 0; i < x.length; i++) {
+            double r = half[i] + overrun + 1;
+            if (near.intersects(x[i] - r, y[i] - r, 2 * r, 2 * r)) {
+                first = first < 0 ? i : first;
+                last = i;
+            }
+        }
+        if (first < 0) {
+            return new Path2D.Double();
+        }
+        first = Math.max(0, first - 1);
+        last = Math.min(x.length - 1, last + 1);
+        return first == last ? new Path2D.Double() : band(from, to, overrun, first, last);
     }
 
     /**

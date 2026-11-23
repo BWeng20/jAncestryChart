@@ -38,6 +38,14 @@ public record Leaf(Path2D shape, Line2D midrib, double tone) {
         return new Leaf(shape, new Line2D.Double(x, y, x + dx * length * 0.85, y + dy * length * 0.85), tone);
     }
 
+    /** This leaf moved, turned (or mirrored) by {@code t}. */
+    Leaf transformed(AffineTransform t) {
+        Line2D m = midrib;
+        java.awt.geom.Point2D a = t.transform(m.getP1(), null);
+        java.awt.geom.Point2D b = t.transform(m.getP2(), null);
+        return new Leaf(new Path2D.Double(shape, t), new Line2D.Double(a, b), tone);
+    }
+
     /** This leaf upside down (y to -y). */
     Leaf mirrored() {
         Line2D m = midrib;

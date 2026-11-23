@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.model;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jAncestryChart.gedcom.GedcomDate;
 import com.bw.jAncestryChart.gedcom.GedcomDocument;
 import com.bw.jAncestryChart.gedcom.GedcomNode;
@@ -27,7 +29,7 @@ public final class GedcomModelBuilder {
         Map<String, Person> persons = new LinkedHashMap<>();
         for (GedcomNode indi : doc.records("INDI")) {
             if (indi.xref() == null) {
-                warnings.add("Line " + indi.lineNumber() + ": INDI record without identifier ignored");
+                warnings.add(tr("warn.recordWithoutId", String.valueOf(indi.lineNumber()), "INDI"));
                 continue;
             }
             persons.put(indi.xref(), readPerson(indi, doc, baseDir, primaryMarkersUsed, warnings));
@@ -36,7 +38,7 @@ public final class GedcomModelBuilder {
         Map<String, Family> families = new LinkedHashMap<>();
         for (GedcomNode fam : doc.records("FAM")) {
             if (fam.xref() == null) {
-                warnings.add("Line " + fam.lineNumber() + ": FAM record without identifier ignored");
+                warnings.add(tr("warn.recordWithoutId", String.valueOf(fam.lineNumber()), "FAM"));
                 continue;
             }
             families.put(fam.xref(), readFamily(fam, persons, warnings));
@@ -122,8 +124,8 @@ public final class GedcomModelBuilder {
         }
         Person p = persons.get(link.pointer());
         if (p == null) {
-            warnings.add("Line " + link.lineNumber() + ": " + link.tag() + " points to unknown person @"
-                    + link.pointer() + "@");
+            warnings.add(tr("warn.unknownPerson", String.valueOf(link.lineNumber()), link.tag(),
+                    link.pointer()));
         }
         return p;
     }
@@ -193,7 +195,7 @@ public final class GedcomModelBuilder {
                 }
                 Optional<Path> path = MediaPaths.resolve(file.value(), baseDir);
                 if (path.isEmpty()) {
-                    warnings.add("Portrait of " + personName + " not found: " + file.value());
+                    warnings.add(tr("warn.portraitMissing", personName, file.value()));
                     continue;
                 }
                 String title = file.childValue("TITL") != null ? file.childValue("TITL") : record.childValue("TITL");

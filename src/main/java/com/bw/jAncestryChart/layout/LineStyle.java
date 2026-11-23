@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.layout;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import java.util.Locale;
 
 /**
@@ -8,23 +10,17 @@ import java.util.Locale;
  */
 public enum LineStyle {
     /** Ancestors: parents stand right above their child, so the lines are straight. */
-    STRAIGHT("Straight"),
+    STRAIGHT,
     /** Married parents always stand close together; right-angled lines bend to reach them. */
-    BENT("Bent"),
+    BENT,
     /** Like {@link #BENT}, but the lines are smooth, tree-like branches. */
-    CURVED("Curved"),
+    CURVED,
     /**
      * Like {@link #BENT}, but the links are wood: every bough is a trunk grown along its own spline from the
      * child to the parent; the boughs of a child share their trunk and part gradually, and they get thinner
      * towards the outer generations (see {@link WoodenTree} and {@link TrunkShapes}).
      */
-    TRUNK("Trunk");
-
-    private final String label;
-
-    LineStyle(String label) {
-        this.label = label;
-    }
+    TRUNK;
 
     /** {@code true} if parents stand right above their child (otherwise married parents always touch). */
     public boolean parentsAboveChild() {
@@ -48,11 +44,11 @@ public enum LineStyle {
                 return s;
             }
         }
-        throw new IllegalArgumentException("Unknown line style '" + text + "' (use straight, bent, curved or trunk)");
+        throw new IllegalArgumentException(tr("cli.unknownLineStyle", text));
     }
 
     @Override
     public String toString() {
-        return label;
+        return tr("lineStyle." + name());
     }
 }

@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.ui;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jtools.svg.SVGConverter;
 import com.bw.jtools.ui.ShapeIcon;
 import com.bw.jtools.ui.ShapeMultiResolutionImage;
@@ -55,16 +57,16 @@ public final class MainWindow extends JFrame {
 
     private final transient PortraitCache portraits = new PortraitCache();
     private final TreeCanvas canvas = new TreeCanvas(new TreeRenderer(portraits));
-    private final JButton rootButton = new JButton("Choose person…");
+    private final JButton rootButton = new JButton(tr("main.choosePerson"));
     private final JComboBox<TreeMode> modeBox = new JComboBox<>(TreeMode.values());
     private final SpinnerNumberModel generationsModel = new SpinnerNumberModel(8, 1, 100, 1);
     private final SpinnerNumberModel compactModel = new SpinnerNumberModel(4, 1, 100, 1);
     private final SpinnerNumberModel coupleGapModel = new SpinnerNumberModel(12, 0, 100, 2);
     private final JSlider spacingSlider = new JSlider(percent(GenerationLayout.Settings.MIN_SPACING),
             percent(GenerationLayout.Settings.MAX_SPACING), 100);
-    private final JCheckBox boxesBox = new JCheckBox("Boxes", true);
-    private final JCheckBox portraitsBox = new JCheckBox("Portraits", true);
-    private final JCheckBox marriagesBox = new JCheckBox("Marriages", true);
+    private final JCheckBox boxesBox = new JCheckBox(tr("main.boxes"), true);
+    private final JCheckBox portraitsBox = new JCheckBox(tr("main.portraits"), true);
+    private final JCheckBox marriagesBox = new JCheckBox(tr("main.marriages"), true);
     private final JLabel status = new JLabel(" ");
     private final TreeOptionsDialog treeOptions;
     private final transient Action exportAction;
@@ -130,12 +132,13 @@ public final class MainWindow extends JFrame {
     }
 
     public MainWindow(LaunchOptions options) {
-        super("Ancestry Chart");
+        super(tr("app.title"));
         Log.info("Starting main window...");
         setAppIcon();
 
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        treeOptions = new TreeOptionsDialog(this, options.lineStyle(), options.lineWidth(), options.marriageLine(),
+        treeOptions = new TreeOptionsDialog(this, options.lineStyle(), options.shape(), options.lineWidth(),
+                options.marriageLine(),
                 options.fillBranches(),
                 options.thickness(),
                 new Growth(options.sway(), options.irregularity(), options.collar(), options.foliage(),
@@ -148,26 +151,24 @@ public final class MainWindow extends JFrame {
         spacingSlider.setValue(percent(options.spacing()));
         portraitsBox.setSelected(options.portraits());
         marriagesBox.setSelected(options.marriages());
-        marriagesBox.setToolTipText("Show a marriage seal between the partners of each couple");
+        marriagesBox.setToolTipText(tr("main.marriages.tip"));
         boxesBox.setSelected(options.boxes());
-        boxesBox.setToolTipText("Show the boxes of the people; switch off to see only the tree");
+        boxesBox.setToolTipText(tr("main.boxes.tip"));
 
-        Action openAction = action("Open GEDCOM…", KeyEvent.VK_O, e -> chooseFile());
-        exportAction = action("Export PNG…", KeyEvent.VK_E, e -> exportPng());
-        findAction = action("Find person…", KeyEvent.VK_F, e -> findPerson());
-        backAction = action("Back", 0, e -> goBack());
+        Action openAction = action(tr("main.open"), KeyEvent.VK_O, e -> chooseFile());
+        exportAction = action(tr("main.export"), KeyEvent.VK_E, e -> exportPng());
+        findAction = action(tr("main.find"), KeyEvent.VK_F, e -> findPerson());
+        backAction = action(tr("main.back"), 0, e -> goBack());
         backAction.putValue(Action.SMALL_ICON, getIcon("back"));
         backAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK));
-        forwardAction = action("Forward", 0, e -> goForward());
+        forwardAction = action(tr("main.forward"), 0, e -> goForward());
         forwardAction.putValue(Action.SMALL_ICON, getIcon("forward"));
         forwardAction.putValue(Action.ACCELERATOR_KEY,
                 KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.ALT_DOWN_MASK));
         updateNavigation();
-        Action fitAction = action("Fit to window", KeyEvent.VK_0, e -> canvas.fit());
-        Action treeOptionsAction = action("Tree options…", KeyEvent.VK_T, e -> treeOptions.showBeside(this));
-        treeOptionsAction.putValue(Action.SHORT_DESCRIPTION,
-                "Line style; for trunk lines filling, thickness, sway, irregular thickness, branch collars, "
-                        + "shading and bark");
+        Action fitAction = action(tr("main.fit"), KeyEvent.VK_0, e -> canvas.fit());
+        Action treeOptionsAction = action(tr("main.treeOptions"), KeyEvent.VK_T, e -> treeOptions.showBeside(this));
+        treeOptionsAction.putValue(Action.SHORT_DESCRIPTION, tr("main.treeOptions.tip"));
         exportAction.setEnabled(false);
         findAction.setEnabled(false);
 
@@ -180,7 +181,7 @@ public final class MainWindow extends JFrame {
         status.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
         add(status, BorderLayout.SOUTH);
 
-        rootButton.setToolTipText("Choose the person the chart is about (Ctrl+F)");
+        rootButton.setToolTipText(tr("main.choosePerson.tip"));
         rootButton.addActionListener(e -> findPerson());
         modeBox.addActionListener(e -> {
             if (!restoring) {
@@ -224,7 +225,7 @@ public final class MainWindow extends JFrame {
         if (options.file() != null) {
             open(options.file(), options.root());
         } else {
-            status.setText("Open a GEDCOM 7 file (Ctrl+O) or drop it onto the window.");
+            status.setText(tr("status.start"));
         }
 
         Log.info("Main window is up.");
@@ -234,14 +235,14 @@ public final class MainWindow extends JFrame {
     // ------------------------------------------------------------------ building the UI
 
     private JMenuBar menuBar(Action openAction, Action fitAction, Action treeOptionsAction) {
-        JMenu file = new JMenu("File");
-        file.setMnemonic(KeyEvent.VK_F);
+        JMenu file = new JMenu(tr("menu.file"));
+        file.setMnemonic(mnemonic(tr("menu.file.mnemonic")));
         file.add(openAction);
         file.add(exportAction);
         file.addSeparator();
-        file.add(action("Exit", 0, e -> dispose()));
-        JMenu view = new JMenu("View");
-        view.setMnemonic(KeyEvent.VK_V);
+        file.add(action(tr("menu.exit"), 0, e -> dispose()));
+        JMenu view = new JMenu(tr("menu.view"));
+        view.setMnemonic(mnemonic(tr("menu.view.mnemonic")));
         view.add(backAction);
         view.add(forwardAction);
         view.addSeparator();
@@ -264,14 +265,14 @@ public final class MainWindow extends JFrame {
         bar.add(backAction).setHideActionText(true);         // the icon alone; the tooltip tells where to
         bar.add(forwardAction).setHideActionText(true);
         bar.addSeparator();
-        bar.add(new JLabel("Chart of "));
+        bar.add(new JLabel(tr("main.chartOf") + " "));
         bar.add(rootButton);
         bar.addSeparator();
-        bar.add(new JLabel("Show "));
+        bar.add(new JLabel(tr("main.show") + " "));
         modeBox.setMaximumSize(modeBox.getPreferredSize());
         bar.add(modeBox);
         bar.addSeparator();
-        bar.add(new JLabel("Generations "));
+        bar.add(new JLabel(tr("main.generations") + " "));
         JSpinner spinner = new JSpinner(generationsModel);
         spinner.setMaximumSize(new Dimension(64, 30));
         bar.add(spinner);
@@ -285,21 +286,21 @@ public final class MainWindow extends JFrame {
         JToolBar bar = new JToolBar();
         bar.setFloatable(false);
         bar.setBorder(BorderFactory.createEmptyBorder(1, 6, 3, 6));
-        addSlider(bar, "Spacing", spacingSlider, "Distance between generations and between neighbours");
+        addSlider(bar, tr("main.spacing"), spacingSlider, tr("main.spacing.tip"));
         bar.addSeparator();
-        JLabel compactLabel = new JLabel("Compact from generation ");
+        JLabel compactLabel = new JLabel(tr("main.compactFrom") + " ");
         JSpinner compactSpinner = new JSpinner(compactModel);
         compactSpinner.setMaximumSize(new Dimension(64, 30));
-        String compactTip = "From this generation on: narrow upright boxes";
+        String compactTip = tr("main.compactFrom.tip");
         compactLabel.setToolTipText(compactTip);
         compactSpinner.setToolTipText(compactTip);
         bar.add(compactLabel);
         bar.add(compactSpinner);
         bar.addSeparator();
-        JLabel coupleGapLabel = new JLabel("Couple gap ");
+        JLabel coupleGapLabel = new JLabel(tr("main.coupleGap") + " ");
         JSpinner coupleGapSpinner = new JSpinner(coupleGapModel);
         coupleGapSpinner.setMaximumSize(new Dimension(64, 30));
-        String coupleGapTip = "Gap in pixels between the wide boxes of a married couple (narrow boxes always touch)";
+        String coupleGapTip = tr("main.coupleGap.tip");
         coupleGapLabel.setToolTipText(coupleGapTip);
         coupleGapSpinner.setToolTipText(coupleGapTip);
         bar.add(coupleGapLabel);
@@ -317,10 +318,10 @@ public final class MainWindow extends JFrame {
     /** A slider with a caption that shows its current value in percent. */
     private static void addSlider(JToolBar bar, String caption, JSlider slider, String tooltip) {
         JLabel label = new JLabel();
-        Runnable update = () -> label.setText(caption + " " + slider.getValue() + "% ");
+        Runnable update = () -> label.setText(caption + " " + tr("unit.percent", slider.getValue()) + " ");
         update.run();
         label.setPreferredSize(new Dimension(label.getFontMetrics(label.getFont())
-                .stringWidth(caption + " 500% ") + 4, label.getPreferredSize().height));
+                .stringWidth(caption + " " + tr("unit.percent", 500) + " ") + 4, label.getPreferredSize().height));
         label.setMaximumSize(label.getPreferredSize());
         slider.addChangeListener(e -> update.run());
         slider.setToolTipText(tooltip);
@@ -333,6 +334,11 @@ public final class MainWindow extends JFrame {
 
     private static int percent(double factor) {
         return (int) Math.round(factor * 100);
+    }
+
+    /** The key of a menu's mnemonic letter, e.g. {@code F} for <i>File</i> or {@code D} for <i>Datei</i>. */
+    private static int mnemonic(String letter) {
+        return letter.isEmpty() ? 0 : KeyEvent.getExtendedKeyCodeForChar(letter.charAt(0));
     }
 
     private static Action action(String name, int key, Consumer<ActionEvent> handler) {
@@ -355,8 +361,8 @@ public final class MainWindow extends JFrame {
 
     private void chooseFile() {
         JFileChooser chooser = new JFileChooser(currentFile == null ? null : currentFile.toAbsolutePath().getParent().toFile());
-        chooser.setDialogTitle("Open GEDCOM file");
-        chooser.setFileFilter(new FileNameExtensionFilter("GEDCOM files (*.ged)", "ged"));
+        chooser.setDialogTitle(tr("open.title"));
+        chooser.setFileFilter(new FileNameExtensionFilter(tr("open.filter"), "ged"));
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             open(chooser.getSelectedFile().toPath(), null);
         }
@@ -365,7 +371,7 @@ public final class MainWindow extends JFrame {
     /** Reads a file in the background, then shows the tree of {@code rootQuery} (or a sensible default). */
     public void open(Path file, String rootQuery) {
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        status.setText("Reading " + file.getFileName() + " …");
+        status.setText(tr("status.reading", file.getFileName()));
         new SwingWorker<FamilyTree, Void>() {
             @Override
             protected FamilyTree doInBackground() throws Exception {
@@ -385,22 +391,22 @@ public final class MainWindow extends JFrame {
                         start = loaded.suggestRoot();
                     }
                     if (start == null) {
-                        showError("The file contains no people.");
+                        showError(tr("error.noPeople"));
                         return;
                     }
                     tree = loaded;
                     root = start;
                     history.clear();
                     currentFile = file;
-                    setTitle("Ancestry Chart – " + file.getFileName());
+                    setTitle(tr("app.titleWithFile", file.getFileName()));
                     exportAction.setEnabled(true);
                     findAction.setEnabled(true);
                     rebuild(true);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException e) {
-                    status.setText("Could not read " + file.getFileName());
-                    showError("Could not read " + file.getFileName() + ":\n" + e.getCause().getMessage());
+                    status.setText(tr("status.readFailed", file.getFileName()));
+                    showError(tr("error.read", file.getFileName(), e.getCause().getMessage()));
                 }
             }
         }.execute();
@@ -448,13 +454,13 @@ public final class MainWindow extends JFrame {
         backAction.setEnabled(previous != null);
         forwardAction.setEnabled(next != null);
         backAction.putValue(Action.SHORT_DESCRIPTION,
-                (previous == null ? "Back" : "Back to " + describe(previous)) + " (Alt+←)");
+                previous == null ? tr("main.back.tip") : tr("main.backTo.tip", describe(previous)));
         forwardAction.putValue(Action.SHORT_DESCRIPTION,
-                (next == null ? "Forward" : "Forward to " + describe(next)) + " (Alt+→)");
+                next == null ? tr("main.forward.tip") : tr("main.forwardTo.tip", describe(next)));
     }
 
     private static String describe(Chart chart) {
-        return chart.mode() + " of " + chart.root().fullName();
+        return tr("title." + chart.mode().name(), chart.root().fullName());
     }
 
     private void findPerson() {
@@ -485,7 +491,7 @@ public final class MainWindow extends JFrame {
         GenerationLayout.Settings settings = new GenerationLayout.Settings(portraitsBox.isSelected(),
                 marriagesBox.isSelected(), spacingSlider.getValue() / 100.0, compactModel.getNumber().intValue(),
                 treeOptions.lineStyle(), coupleGapModel.getNumber().doubleValue(), treeOptions.thickness(),
-                treeOptions.lineWidth(), treeOptions.growth());
+                treeOptions.lineWidth(), treeOptions.growth(), treeOptions.shape());
         BranchNode nodes = new TreeBuilder().build(root, mode, generations);
         TreeLayout layout = new GenerationLayout(settings).layout(nodes, mode);
         canvas.setRenderOptions(renderOptions());
@@ -500,17 +506,15 @@ public final class MainWindow extends JFrame {
         if (!tree.gedcomVersion().isEmpty()) {
             sb.append(" · GEDCOM ").append(tree.gedcomVersion());
         }
-        sb.append(" · ").append(tree.persons().size()).append(" people, ")
-                .append(tree.families().size()).append(" families · showing ")
-                .append(layout.personCount()).append(" people in ")
-                .append(layout.maxGeneration() + 1).append(" generations");
+        sb.append(" · ").append(tr("status.counts", tree.persons().size(), tree.families().size()))
+                .append(" · ").append(tr("status.showing", layout.personCount(), layout.maxGeneration() + 1));
         List<String> warnings = tree.warnings();
         if (!warnings.isEmpty()) {
-            sb.append(" · ").append(warnings.size()).append(warnings.size() == 1 ? " warning" : " warnings");
+            sb.append(" · ").append(tr("status.warnings", warnings.size()));
             StringBuilder tip = new StringBuilder("<html>");
             warnings.stream().limit(25).forEach(w -> tip.append(escape(w)).append("<br>"));
             if (warnings.size() > 25) {
-                tip.append("… and ").append(warnings.size() - 25).append(" more");
+                tip.append(escape(tr("status.moreWarnings", warnings.size() - 25)));
             }
             status.setToolTipText(tip.append("</html>").toString());
         } else {
@@ -525,8 +529,8 @@ public final class MainWindow extends JFrame {
             return;
         }
         JFileChooser chooser = new JFileChooser(currentFile.toAbsolutePath().getParent().toFile());
-        chooser.setDialogTitle("Export chart as PNG");
-        chooser.setFileFilter(new FileNameExtensionFilter("PNG images (*.png)", "png"));
+        chooser.setDialogTitle(tr("export.title"));
+        chooser.setFileFilter(new FileNameExtensionFilter(tr("export.filter"), "png"));
         chooser.setSelectedFile(new File(layout.title().replaceAll("[\\\\/:*?\"<>|]", "_") + ".png"));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
@@ -535,8 +539,8 @@ public final class MainWindow extends JFrame {
         if (!target.getFileName().toString().toLowerCase().endsWith(".png")) {
             target = target.resolveSibling(target.getFileName() + ".png");
         }
-        if (Files.exists(target) && JOptionPane.showConfirmDialog(this, target.getFileName() + " exists. Replace it?",
-                "Export", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+        if (Files.exists(target) && JOptionPane.showConfirmDialog(this, tr("export.replace", target.getFileName()),
+                tr("export.replace.title"), JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
             return;
         }
         double scale = askExportScale(layout);
@@ -546,7 +550,7 @@ public final class MainWindow extends JFrame {
         Path out = target;
         TreeRenderer.Options renderOptions = renderOptions().withTransparentBackground(exportTransparent);
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        status.setText("Exporting " + out.getFileName() + " …");
+        status.setText(tr("status.exporting", out.getFileName()));
         new SwingWorker<BufferedImage, Void>() {
             @Override
             protected BufferedImage doInBackground() throws IOException {
@@ -558,12 +562,12 @@ public final class MainWindow extends JFrame {
                 setCursor(Cursor.getDefaultCursor());
                 try {
                     BufferedImage image = get();
-                    status.setText("Saved " + out + " (" + image.getWidth() + " × " + image.getHeight() + " px)");
+                    status.setText(tr("status.saved", out, image.getWidth(), image.getHeight()));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException e) {
-                    status.setText("Export failed");
-                    showError("Could not export the image:\n" + e.getCause().getMessage());
+                    status.setText(tr("status.exportFailed"));
+                    showError(tr("error.export", e.getCause().getMessage()));
                 }
             }
         }.execute();
@@ -581,21 +585,21 @@ public final class MainWindow extends JFrame {
         SpinnerNumberModel widthModel = new SpinnerNumberModel(Math.min(largest.width, preferred), 1,
                 largest.width, 100);
         JLabel heightLabel = new JLabel();
-        Runnable update = () -> heightLabel.setText(TreeRenderer.imageSize(layout,
-                widthModel.getNumber().doubleValue() / chartWidth).height + " px");
+        Runnable update = () -> heightLabel.setText(tr("unit.px", TreeRenderer.imageSize(layout,
+                widthModel.getNumber().doubleValue() / chartWidth).height));
         update.run();
         widthModel.addChangeListener(e -> update.run());
-        JCheckBox transparent = new JCheckBox("Transparent background", exportTransparent);
-        transparent.setToolTipText("The PNG gets no background: the chart can be placed on paper or a picture");
+        JCheckBox transparent = new JCheckBox(tr("size.transparent"), exportTransparent);
+        transparent.setToolTipText(tr("size.transparent.tip"));
         JPanel panel = new JPanel(new java.awt.GridLayout(4, 2, 8, 4));
-        panel.add(new JLabel("Width (px):"));
+        panel.add(new JLabel(tr("size.width")));
         panel.add(new JSpinner(widthModel));
-        panel.add(new JLabel("Height (px):"));
+        panel.add(new JLabel(tr("size.height")));
         panel.add(heightLabel);
-        panel.add(new JLabel("Largest possible:"));
-        panel.add(new JLabel(largest.width + " × " + largest.height + " px"));
+        panel.add(new JLabel(tr("size.largest")));
+        panel.add(new JLabel(tr("size.dimensions", largest.width, largest.height)));
         panel.add(transparent);
-        if (JOptionPane.showConfirmDialog(this, panel, "Image size", JOptionPane.OK_CANCEL_OPTION,
+        if (JOptionPane.showConfirmDialog(this, panel, tr("size.title"), JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
             return 0;
         }
@@ -609,7 +613,7 @@ public final class MainWindow extends JFrame {
     }
 
     private void showError(String message) {
-        JOptionPane.showMessageDialog(this, message, "Ancestry Chart", JOptionPane.ERROR_MESSAGE);
+        JOptionPane.showMessageDialog(this, message, tr("app.title"), JOptionPane.ERROR_MESSAGE);
     }
 
     private static String escape(String s) {

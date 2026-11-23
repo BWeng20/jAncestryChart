@@ -137,6 +137,15 @@ final class Crowns {
      */
     static void growAll(List<Request> requests, double foliage, List<Rectangle2D> boxes, List<Limb> twigs,
                         List<Leaf> leaves) {
+        growAll(requests, foliage, boxes, twigs, leaves, null, null);
+    }
+
+    /**
+     * As above; {@code twigOwners} and {@code leafOwners} (if not {@code null}) receive, for every twig and leaf
+     * added, the index of the request it belongs to.
+     */
+    static void growAll(List<Request> requests, double foliage, List<Rectangle2D> boxes, List<Limb> twigs,
+                        List<Leaf> leaves, List<Integer> twigOwners, List<Integer> leafOwners) {
         int n = requests.size();
         double[] heights = new double[n];
         for (int i = 0; i < n; i++) {
@@ -161,10 +170,16 @@ final class Crowns {
             sides(r, stem, heights[i], foliage, crownTwigs, crownLeaves);
             for (Limb twig : crownTwigs) {
                 twigs.add(twig.toFront());
+                if (twigOwners != null) {
+                    twigOwners.add(i);
+                }
             }
             for (Leaf leaf : crownLeaves) {
                 if (!covers(leaf, boxes)) {
                     leaves.add(leaf);
+                    if (leafOwners != null) {
+                        leafOwners.add(i);
+                    }
                 }
             }
         }
@@ -352,12 +367,11 @@ final class Crowns {
      *
      * @param length  how far the shoot may reach
      * @param width   the stem's width
-     * @param dir     -1: the light is above (ancestors), 1: below (descendants)
+     * @param light   where the light comes from (radians, screen coordinates; see {@link #light})
      */
-    static void shoot(double x, double y, double heading, double length, double width, double dir, double foliage,
+    static void shoot(double x, double y, double heading, double length, double width, double light, double foliage,
                       long seed, List<Limb> twigs, List<Leaf> leaves) {
         Random random = new Random(seed * 0x2545F4914F6CDD1DL + 29);
-        double light = light(dir);
         double end = bentEnd(heading, light, SHOOT_BEND, random);
         Limb stem = bentStem(x, y, heading, end, 0.45 * length, width, width * 0.85, seed);
         twigs.add(stem);
@@ -375,12 +389,12 @@ final class Crowns {
      * @param length how far the branch may reach
      * @param width  the stem's width where it leaves the bough
      * @param stems  receives the stem (to be joined to the wood it grows from, see {@link Limb#joinedTo})
+     * @param light  where the light comes from (radians, screen coordinates; see {@link #light})
      * @param twigs  receives the twigs of its crown (painted in front of the other wood)
      */
-    static void bigBranch(double x, double y, double heading, double length, double width, double dir,
+    static void bigBranch(double x, double y, double heading, double length, double width, double light,
                           double foliage, long seed, List<Limb> stems, List<Limb> twigs, List<Leaf> leaves) {
         Random random = new Random(seed * 0x2545F4914F6CDD1DL + 41);
-        double light = light(dir);
         // the stem bends up towards the light in an even arc; its crown forks evenly around its end, so it goes
         // on straight from the stem
         double end = bentEnd(heading, light, BRANCH_BEND, random);

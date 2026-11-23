@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.ui;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.TreeLayout;
 import com.bw.jAncestryChart.model.Family;
@@ -270,7 +272,7 @@ public final class TreeCanvas extends JComponent {
     }
 
     private void paintHint(Graphics2D g) {
-        String text = "Open a GEDCOM 7 file (Ctrl+O) or drop it here";
+        String text = tr("canvas.hint");
         g.setFont(new Font(Font.SERIF, Font.ITALIC, 22));
         g.setColor(new Color(0x75695A));
         FontMetrics fm = g.getFontMetrics();
@@ -312,10 +314,10 @@ public final class TreeCanvas extends JComponent {
         appendEvent(sb, p.birth());
         appendEvent(sb, p.death());
         if (p.isDeceased() && (p.death() == null || p.death().describe().isEmpty())) {
-            sb.append("<br>Deceased");
+            sb.append("<br>").append(tr("tip.deceased"));
         }
         if (!p.occupations().isEmpty()) {
-            sb.append("<br>Occupation: ").append(escape(String.join(", ", p.occupations())));
+            sb.append("<br>").append(tr("tip.occupation", escape(String.join(", ", p.occupations()))));
         }
         for (Family f : p.familiesAsSpouse()) {
             Person partner = f.partnerOf(p);
@@ -325,25 +327,27 @@ public final class TreeCanvas extends JComponent {
             sb.append("<br>∞ ").append(escape(partner.fullName()));
             String married = f.marriage() == null ? "" : f.marriage().describe();
             if (!married.isEmpty() || f.isDivorced()) {
-                sb.append(" (").append(escape(married));
-                sb.append(f.isDivorced() ? (married.isEmpty() ? "divorced" : ", divorced") : "").append(')');
+                String text = !f.isDivorced() ? escape(married)
+                        : married.isEmpty() ? tr("tip.divorced") : tr("tip.marriedDivorced", escape(married));
+                sb.append(" (").append(text).append(')');
             }
         }
         Family parents = node.parentFamily();
         if (marriages && parents != null) {
             String married = parents.marriage() == null ? "" : parents.marriage().describe();
-            sb.append("<br>Parents married").append(married.isEmpty() ? " (date unknown)" : ": " + escape(married));
+            sb.append("<br>").append(married.isEmpty() ? tr("tip.parentsMarriedUnknown")
+                    : tr("tip.parentsMarried", escape(married)));
             if (parents.isDivorced()) {
-                sb.append(", later divorced");
+                sb.append(tr("tip.laterDivorced"));
             }
         }
-        sb.append("<br><i>Click to show the chart of this person, right-click for relatives</i></html>");
+        sb.append("<br><i>").append(tr("tip.clickHint")).append("</i></html>");
         return sb.toString();
     }
 
     private static void appendEvent(StringBuilder sb, LifeEvent event) {
         if (event != null && !event.describe().isEmpty()) {
-            sb.append("<br>").append(event.label()).append(": ").append(escape(event.describe()));
+            sb.append("<br>").append(tr("tip.event", event.label(), escape(event.describe())));
         }
     }
 

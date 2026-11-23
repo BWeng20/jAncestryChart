@@ -3,6 +3,8 @@ package com.bw.jAncestryChart.layout;
 import com.bw.jAncestryChart.gedcom.GedcomDate;
 import com.bw.jAncestryChart.model.Family;
 
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 
@@ -23,9 +25,18 @@ import java.awt.geom.Rectangle2D;
  * @param glued     the partners stand close together (seal at the lower edge)
  * @param bracket   the line from the person over the partners in between to a partner further out, with
  *                  the seal on it; {@code null} if the two stand next to each other
+ * @param angle     how far the seal is turned (radians, clockwise on the screen; 0 except in a fan chart)
+ * @param line      the line between partners standing apart if it is not straight (in a fan chart it follows
+ *                  the ring), otherwise {@code null}
  */
 public record Couple(Family family, BranchNode first, BranchNode second, double x, double y, double sealWidth,
-                     boolean glued, Path2D bracket) {
+                     boolean glued, Path2D bracket, double angle, Path2D line) {
+
+    /** Upright, in a row. */
+    public Couple(Family family, BranchNode first, BranchNode second, double x, double y, double sealWidth,
+                  boolean glued, Path2D bracket) {
+        this(family, first, second, x, y, sealWidth, glued, bracket, 0, null);
+    }
 
     public boolean hasSeal() {
         return sealWidth > 0;
@@ -36,9 +47,16 @@ public record Couple(Family family, BranchNode first, BranchNode second, double 
         return note(family, !first.isNarrow());
     }
 
+    /** The rectangle around the seal (around the turned seal in a fan chart). */
     public Rectangle2D sealBounds() {
+        return sealShape().getBounds2D();
+    }
+
+    /** The seal's area, turned as the seal is. */
+    public Shape sealShape() {
         double h = LabelGeometry.BADGE_HEIGHT;
-        return new Rectangle2D.Double(x - sealWidth / 2, y - h / 2, sealWidth, h);
+        Rectangle2D upright = new Rectangle2D.Double(x - sealWidth / 2, y - h / 2, sealWidth, h);
+        return angle == 0 ? upright : AffineTransform.getRotateInstance(angle, x, y).createTransformedShape(upright);
     }
 
     /**

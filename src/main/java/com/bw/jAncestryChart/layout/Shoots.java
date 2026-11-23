@@ -1,9 +1,11 @@
 package com.bw.jAncestryChart.layout;
 
 import java.awt.Shape;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
@@ -82,8 +84,14 @@ final class Shoots {
     private Shoots() {
     }
 
-    /** A place where a shoot could grow. */
-    private record Spot(double x, double y, double heading, double room, double width, long seed, Limb bough) {
+    /** A place where a shoot could grow, and where the light comes from there. */
+    private record Spot(double x, double y, double heading, double room, double width, long seed, Limb bough,
+                        double light) {
+    }
+
+    /** Where the light comes from at a point (radians, screen coordinates). */
+    interface Light {
+        double at(double x, double y);
     }
 
     /**
@@ -97,6 +105,16 @@ final class Shoots {
      * @param leaves  all leaves so far; receives the leaves of the shoots
      */
     static void grow(double amount, double foliage, double dir, Rectangle2D area, List<BranchNode> boxes,
+                     List<Couple> couples, List<Limb> boughs, List<Limb> limbs, List<Leaf> leaves) {
+        double light = Crowns.light(dir);
+        grow(amount, foliage, (x, y) -> light, area, boxes, couples, boughs, limbs, leaves);
+    }
+
+    /**
+     * Grows shoots into the free space of a chart, with the light coming from where {@code light} says (in a
+     * fan chart: from outside, all around).
+     */
+    static void grow(double amount, double foliage, Light light, Rectangle2D area, List<BranchNode> boxes,
                      List<Couple> couples, List<Limb> boughs, List<Limb> limbs, List<Leaf> leaves) {
         if (amount <= 0 || boughs.isEmpty()) {
             return;
@@ -116,8 +134,7 @@ final class Shoots {
             }
         }
 
-        double light = Crowns.light(dir);
-        branches(amount, foliage, dir, area, solids, solid, blocked, twigGrid, boughs, limbs, leaves);
+        branches(amount, foliage, light, area, solids, solid, blocked, twigGrid, boughs, limbs, leaves);
         double maxLength = MAX_LENGTH * (0.6 + 0.4 * amount);
         List<Spot> spots = new ArrayList<>();
         double total = 0;
@@ -129,12 +146,12 @@ final class Shoots {
         spots.sort(Comparator.comparingDouble((Spot s) -> -s.room()).thenComparingLong(Spot::seed));
         double spacing = 28 + 40 * (1 - amount);
         int most = (int) Math.round(amount * total / 36);
-        List<Spot> placed = new ArrayList<>();
+        Spacing placed = new Spacing(spacing);
         for (Spot s : spots) {
             if (placed.size() >= most) {
                 break;
             }
-            if (placed.stream().anyMatch(p -> Math.hypot(p.x() - s.x(), p.y() - s.y()) < spacing)) {
+            if (placed.near(s.x(), s.y())) {
                 continue;
             }
             // the leaves at the tip may reach on into other leaves: only half a leaf is kept back
@@ -149,7 +166,7 @@ final class Shoots {
             for (int k = 0; k < SIZES.length && length * SIZES[k] >= MIN_LENGTH && !fits; k++) {
                 twigs.clear();
                 newLeaves.clear();
-                Crowns.shoot(s.x(), s.y(), s.heading(), length * SIZES[k], s.width(), dir, foliage, s.seed(), twigs,
+                Crowns.shoot(s.x(), s.y(), s.heading(), length * SIZES[k], s.width(), s.light(), foliage, s.seed(), twigs,
                         newLeaves);
                 fits = !solids.touched(twigs, newLeaves, area) && !crosses(twigGrid, twigs);
             }
@@ -162,7 +179,7 @@ final class Shoots {
                 blocked.mark(twig);
                 twigGrid.mark(twig);
             }
-            placed.add(s);
+            placed.add(s.x(), s.y());
         }
     }
 
@@ -171,7 +188,7 @@ final class Shoots {
      * limit them, not the wood: a branch may reach over a bough, its crown showing in front of it. Its stem
      * joins the wood it grows from.
      */
-    private static void branches(double amount, double foliage, double dir, Rectangle2D area, Solids solids,
+    private static void branches(double amount, double foliage, Light light, Rectangle2D area, Solids solids,
                                  Grid solid, Grid blocked, Grid twigGrid, List<Limb> boughs, List<Limb> limbs,
                                  List<Leaf> leaves) {
         Grid open = new Grid(area);
@@ -181,7 +198,6 @@ final class Shoots {
                 open.mark(limb);              // the twigs of the crowns (their leaves may be reached into)
             }
         }
-        double light = Crowns.light(dir);
         double maxLength = BRANCH_MAX * (0.6 + 0.4 * amount);
         List<Spot> spots = new ArrayList<>();
         double thick = 0;
@@ -192,12 +208,12 @@ final class Shoots {
         spots.sort(Comparator.comparingDouble((Spot s) -> -s.room()).thenComparingLong(Spot::seed));
         double spacing = 60 + 60 * (1 - amount);
         int most = (int) Math.round(amount * thick / 50);
-        List<Spot> placed = new ArrayList<>();
+        Spacing placed = new Spacing(spacing);
         for (Spot s : spots) {
             if (placed.size() >= most) {
                 break;
             }
-            if (placed.stream().anyMatch(p -> Math.hypot(p.x() - s.x(), p.y() - s.y()) < spacing)) {
+            if (placed.near(s.x(), s.y())) {
                 continue;
             }
             double length = Math.min(maxLength, s.room() - 0.5 * Crowns.leafLength(foliage));
@@ -209,7 +225,7 @@ final class Shoots {
                 stems.clear();
                 twigs.clear();
                 newLeaves.clear();
-                Crowns.bigBranch(s.x(), s.y(), s.heading(), length * SIZES[k], s.width(), dir, foliage, s.seed(),
+                Crowns.bigBranch(s.x(), s.y(), s.heading(), length * SIZES[k], s.width(), s.light(), foliage, s.seed(),
                         stems, twigs, newLeaves);
                 List<Limb> all = new ArrayList<>(stems);
                 all.addAll(twigs);
@@ -233,7 +249,7 @@ final class Shoots {
                 blocked.mark(stem);
                 twigGrid.mark(stem);
             }
-            placed.add(s);
+            placed.add(s.x(), s.y());
         }
     }
 
@@ -243,7 +259,7 @@ final class Shoots {
      * is {@code share} of the bough's half-width, at most {@code maxWidth}. Returns the length of the bough
      * that is as thick as that.
      */
-    private static double spots(Limb bough, double light, double maxLength, Grid blocked, List<Spot> spots,
+    private static double spots(Limb bough, Light lights, double maxLength, Grid blocked, List<Spot> spots,
                                 double step0, double minHalf, double maxHalf, double share, double maxWidth,
                                 double maxTurn, double sideRay, double rising) {
         Random random = new Random(bough.seed() * 0x9E3779B97F4A7C15L + 3);
@@ -263,6 +279,7 @@ final class Shoots {
             double tx = bough.x(i + 1) - bough.x(i - 1);
             double ty = bough.y(i + 1) - bough.y(i - 1);
             double along = Math.atan2(ty, tx);
+            double light = lights.at(bough.x(i), bough.y(i));
             for (int side = -1; side <= 1; side += 2) {
                 double out = along + side * Math.PI / 2;
                 double half = bough.halfWidth(i);
@@ -302,7 +319,7 @@ final class Shoots {
                 if (bestRoom - reach >= MIN_LENGTH) {
                     double width = Math.max(Crowns.MIN_TWIG, Math.min(maxWidth, half * share));
                     spots.add(new Spot(bestX, bestY, bestHeading, bestRoom - reach + random.nextDouble() * 4, width,
-                            bough.seed() * 131 + i * 2L + (side + 1) / 2, bough));
+                            bough.seed() * 131 + i * 2L + (side + 1) / 2, bough, light));
                 }
             }
         }
@@ -348,31 +365,38 @@ final class Shoots {
 
         Solids(List<BranchNode> boxes, List<Couple> couples) {
             for (BranchNode n : boxes) {
-                Rectangle2D b = n.bounds();
-                add(new Rectangle2D.Double(b.getX() + BOX_INSET, b.getY() + BOX_INSET,
-                        Math.max(0, b.getWidth() - 2 * BOX_INSET), Math.max(0, b.getHeight() - 2 * BOX_INSET)));
-                double top = b.getMinY() - n.overhang();
+                // around the box's centre, upright; then turned as the box is (in a fan chart)
+                AffineTransform place = n.toChart();
+                double bw = n.width();
+                double bh = n.height();
+                add(new Rectangle2D.Double(-bw / 2 + BOX_INSET, -bh / 2 + BOX_INSET, Math.max(0, bw - 2 * BOX_INSET),
+                        Math.max(0, bh - 2 * BOX_INSET)), place);
+                double top = -bh / 2 - n.overhang();
                 if (n.overhang() > 0) {
                     // the portrait: an oval on the left of a wide box, on top of a narrow one
                     double s = n.isNarrow() ? 1 : LabelGeometry.scale(n);
                     double w = LabelGeometry.PORTRAIT_WIDTH * s;
                     double h = LabelGeometry.PORTRAIT_HEIGHT * s;
-                    double left = n.isNarrow() ? n.x() - w / 2 : b.getMinX() + LabelGeometry.PORTRAIT_INSET * s;
-                    add(new Ellipse2D.Double(left - MARGIN, top - MARGIN, w + 2 * MARGIN, h + 2 * MARGIN));
+                    double left = n.isNarrow() ? -w / 2 : -bw / 2 + LabelGeometry.PORTRAIT_INSET * s;
+                    add(new Ellipse2D.Double(left - MARGIN, top - MARGIN, w + 2 * MARGIN, h + 2 * MARGIN), place);
                 }
                 if (n.isTruncated()) {
-                    add(new Rectangle2D.Double(n.x() - 6.5 - MARGIN, top - 13 - MARGIN, 13 + 2 * MARGIN,
-                            13 + 2 * MARGIN));
+                    add(new Rectangle2D.Double(-6.5 - MARGIN, top - 13 - MARGIN, 13 + 2 * MARGIN, 13 + 2 * MARGIN),
+                            place);
                 }
             }
             for (Couple c : couples) {
                 if (c.hasSeal()) {
-                    Rectangle2D seal = c.sealBounds();
-                    add(new Rectangle2D.Double(seal.getX() - MARGIN, seal.getY() - MARGIN,
-                            seal.getWidth() + 2 * MARGIN, seal.getHeight() + 2 * MARGIN));
+                    double h = LabelGeometry.BADGE_HEIGHT;
+                    AffineTransform place = AffineTransform.getTranslateInstance(c.x(), c.y());
+                    place.rotate(c.angle());
+                    add(new Rectangle2D.Double(-c.sealWidth() / 2 - MARGIN, -h / 2 - MARGIN,
+                            c.sealWidth() + 2 * MARGIN, h + 2 * MARGIN), place);
                 }
                 if (c.bracket() != null) {
                     addPath(c.bracket());
+                } else if (c.line() != null) {
+                    addPath(c.line());
                 } else if (!c.glued()) {
                     addPath(new Line2D.Double(c.first().x(), c.y(), c.second().x(), c.y()));
                 }
@@ -382,6 +406,20 @@ final class Shoots {
         private void add(Shape shape) {
             shapes.add(shape);
             bounds.add(shape.getBounds2D());
+        }
+
+        /** A shape around the origin, moved (and, in a fan chart, turned) into place. */
+        private void add(Shape shape, AffineTransform place) {
+            boolean turned = place.getShearX() != 0 || place.getShearY() != 0 || place.getScaleX() != 1;
+            if (!turned && shape instanceof Rectangle2D r) {
+                add(new Rectangle2D.Double(r.getX() + place.getTranslateX(), r.getY() + place.getTranslateY(),
+                        r.getWidth(), r.getHeight()));
+            } else if (!turned && shape instanceof Ellipse2D e) {
+                add(new Ellipse2D.Double(e.getX() + place.getTranslateX(), e.getY() + place.getTranslateY(),
+                        e.getWidth(), e.getHeight()));
+            } else {
+                add(new Path2D.Double(shape, place));
+            }
         }
 
         /** A thin band around each straight piece of a line. */
@@ -405,7 +443,13 @@ final class Shoots {
 
         /** Marks the cells of all shapes in the grid. */
         void markInto(Grid grid) {
-            bounds.forEach(grid::mark);
+            for (int i = 0; i < shapes.size(); i++) {
+                if (shapes.get(i) instanceof Path2D turned) {
+                    grid.mark(turned);              // a turned shape: only the cells it covers
+                } else {
+                    grid.mark(bounds.get(i));
+                }
+            }
         }
 
         /** {@code true} if a twig or a leaf touches something solid or leaves the chart. */
@@ -474,6 +518,54 @@ final class Shoots {
         }
     }
 
+    /**
+     * The places of the shoots grown so far, in cells as large as the distance they keep, so that only the
+     * neighbouring cells need to be looked at.
+     */
+    private static final class Spacing {
+
+        private final double distance;
+        private final java.util.Map<Long, List<double[]>> cells = new java.util.HashMap<>();
+        private int size;
+
+        Spacing(double distance) {
+            this.distance = distance;
+        }
+
+        int size() {
+            return size;
+        }
+
+        void add(double x, double y) {
+            cells.computeIfAbsent(key(cell(x), cell(y)), k -> new ArrayList<>()).add(new double[] {x, y});
+            size++;
+        }
+
+        /** {@code true} if a shoot grown so far lies closer than the distance. */
+        boolean near(double x, double y) {
+            long cx = cell(x);
+            long cy = cell(y);
+            for (long i = cx - 1; i <= cx + 1; i++) {
+                for (long j = cy - 1; j <= cy + 1; j++) {
+                    for (double[] p : cells.getOrDefault(key(i, j), List.of())) {
+                        if (Math.hypot(p[0] - x, p[1] - y) < distance) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        private long cell(double v) {
+            return (long) Math.floor(v / distance);
+        }
+
+        private static long key(long i, long j) {
+            return (i << 32) ^ (j & 0xFFFFFFFFL);
+        }
+    }
+
     /** A coarse grid of occupied cells over the chart; everything outside counts as occupied. */
     private static final class Grid {
 
@@ -510,6 +602,19 @@ final class Shoots {
             for (int row = Math.max(0, r1); row <= Math.min(rows - 1, r2); row++) {
                 for (int col = Math.max(0, c1); col <= Math.min(columns - 1, c2); col++) {
                     cells[row * columns + col] = true;
+                }
+            }
+        }
+
+        /** Marks the cells a shape touches. */
+        void mark(Shape shape) {
+            Rectangle2D r = shape.getBounds2D();
+            for (int row = Math.max(0, row(r.getMinY())); row <= Math.min(rows - 1, row(r.getMaxY())); row++) {
+                for (int col = Math.max(0, column(r.getMinX())); col <= Math.min(columns - 1, column(r.getMaxX()));
+                     col++) {
+                    if (shape.intersects(x0 + col * CELL, y0 + row * CELL, CELL, CELL)) {
+                        cells[row * columns + col] = true;
+                    }
                 }
             }
         }

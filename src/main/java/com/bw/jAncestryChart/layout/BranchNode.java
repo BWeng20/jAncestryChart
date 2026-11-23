@@ -3,6 +3,8 @@ package com.bw.jAncestryChart.layout;
 import com.bw.jAncestryChart.model.Family;
 import com.bw.jAncestryChart.model.Person;
 
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
@@ -33,6 +35,8 @@ public final class BranchNode {
     double height;
     double overhang;
     double underhang;
+    /** How far the box is turned around its centre (radians, clockwise on the screen; 0: upright). */
+    double angle;
     boolean narrow;
     /** Layout scratch: position of this subtree's anchor relative to the anchor of {@link #inner}. */
     double offset;
@@ -105,9 +109,55 @@ public final class BranchNode {
         return underhang;
     }
 
-    /** The box plus the portrait sticking out of it; used to keep boxes apart and for hit tests. */
+    /**
+     * The box plus the portrait sticking out of it; used to keep boxes apart. For a turned box (fan chart) the
+     * rectangle around the turned box.
+     */
     public Rectangle2D collisionBounds() {
-        return new Rectangle2D.Double(x - width / 2, y - height / 2 - overhang, width, height + overhang + underhang);
+        Rectangle2D upright = new Rectangle2D.Double(x - width / 2, y - height / 2 - overhang, width,
+                height + overhang + underhang);
+        return angle == 0 ? upright : turned(upright).getBounds2D();
+    }
+
+    /**
+     * How far the box is turned around its centre (radians, clockwise on the screen): 0 for an upright box; in
+     * a fan chart the box faces outwards from the root.
+     */
+    public double angle() {
+        return angle;
+    }
+
+    /** From coordinates relative to the upright box's centre to the chart's coordinates. */
+    public AffineTransform toChart() {
+        AffineTransform t = AffineTransform.getTranslateInstance(x, y);
+        t.rotate(angle);
+        return t;
+    }
+
+    /** The box plus the portrait sticking out of it, turned as the box is. */
+    public Shape outline() {
+        Rectangle2D upright = new Rectangle2D.Double(x - width / 2, y - height / 2 - overhang, width,
+                height + overhang + underhang);
+        return angle == 0 ? upright : turned(upright);
+    }
+
+    /** {@code true} if the point lies on the box or its portrait; for hit tests. */
+    public boolean contains(double px, double py) {
+        if (angle == 0) {
+            return collisionBounds().contains(px, py);
+        }
+        double dx = px - x;
+        double dy = py - y;
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+        double lx = dx * cos + dy * sin;              // turned back
+        double ly = -dx * sin + dy * cos;
+        return Math.abs(lx) <= width / 2 && ly >= -height / 2 - overhang && ly <= height / 2 + underhang;
+    }
+
+    /** An upright shape around the box, turned as the box is. */
+    private Shape turned(Shape upright) {
+        return AffineTransform.getRotateInstance(angle, x, y).createTransformedShape(upright);
     }
 
     /** {@code true} for the narrow upright box of a compact (outer) generation. */

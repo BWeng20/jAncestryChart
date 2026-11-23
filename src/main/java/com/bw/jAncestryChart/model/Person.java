@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.model;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -68,7 +70,7 @@ public final class Person {
                 sb.append(part);
             }
         }
-        return sb.isEmpty() ? "(unnamed)" : sb.toString();
+        return sb.isEmpty() ? tr("person.unnamed") : sb.toString();
     }
 
     public Sex sex() {

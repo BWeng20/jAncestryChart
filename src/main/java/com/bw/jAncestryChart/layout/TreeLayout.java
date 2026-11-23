@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.layout;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jAncestryChart.model.Person;
 
 import java.awt.Shape;
@@ -146,14 +148,14 @@ public final class TreeLayout {
     }
 
     static String titleFor(TreeMode mode, Person person) {
-        return (mode == TreeMode.ANCESTORS ? "Ancestors of " : "Descendants of ") + person.fullName();
+        return tr("title." + mode.name(), person.fullName());
     }
 
     /** The node whose box (or portrait) contains the point, or {@code null}. */
     public BranchNode nodeAt(double x, double y) {
         for (int i = nodes.size() - 1; i >= 0; i--) {
             BranchNode n = nodes.get(i);
-            if (n.collisionBounds().contains(x, y)) {
+            if (n.contains(x, y)) {
                 return n;
             }
         }

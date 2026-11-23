@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.ui;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jAncestryChart.model.Person;
 import com.bw.jAncestryChart.model.Relatives;
 
@@ -26,7 +28,7 @@ final class RelativesMenu {
     static JPopupMenu create(Person person, Person root, Consumer<Person> choose) {
         JPopupMenu menu = new JPopupMenu();
         if (person != root) {
-            JMenuItem self = item("Show chart of " + person.fullName(), person, choose);
+            JMenuItem self = item(tr("relatives.showChart", person.fullName()), person, choose);
             self.setFont(self.getFont().deriveFont(Font.BOLD));
             menu.add(self);
         } else {
@@ -36,13 +38,13 @@ final class RelativesMenu {
             menu.add(self);
         }
         Relatives relatives = Relatives.of(person);
-        section(menu, "Parents", relatives.parents(), root, choose);
-        section(menu, "Partners", relatives.partners(), root, choose);
-        section(menu, "Children", relatives.children(), root, choose);
-        section(menu, "Siblings", relatives.siblings(), root, choose);
+        section(menu, tr("relatives.parents"), relatives.parents(), root, choose);
+        section(menu, tr("relatives.partners"), relatives.partners(), root, choose);
+        section(menu, tr("relatives.children"), relatives.children(), root, choose);
+        section(menu, tr("relatives.siblings"), relatives.siblings(), root, choose);
         if (relatives.isEmpty()) {
             menu.addSeparator();
-            JMenuItem none = new JMenuItem("No relatives known");
+            JMenuItem none = new JMenuItem(tr("relatives.none"));
             none.setEnabled(false);
             menu.add(none);
         }
@@ -62,7 +64,7 @@ final class RelativesMenu {
         for (Person p : people) {
             JMenuItem entry = item(label(p), p, choose);
             if (p == root) {
-                entry.setToolTipText("The chart is about this person");
+                entry.setToolTipText(tr("relatives.isRoot"));
             }
             menu.add(entry);
         }

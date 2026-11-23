@@ -1,0 +1,52 @@
+Aufruf: java -jar jAncestryChart.jar [Optionen] [datei.ged]
+
+  datei.ged             GEDCOM-7-Datei, die geöffnet wird
+  --root <id|name>      Person, um die es in der Tafel geht, z. B. I5 oder "Brigitte Klapper"
+                        (Standard: die Person mit den meisten bekannten Vorfahren)
+  --mode <art>          ancestors (Vorfahren, Standard) oder descendants (Nachkommen)
+  --generations <n>     wie viele Generationen gezeigt werden (Standard 8)
+  --spacing <0.5..3>    Abstand zwischen den Generationen und Nachbarn (Standard 1)
+  --compact-from <n>    schmale, hochkant stehende Kästen ab Generation n
+                        (Standard 4)
+  --no-portraits        keine Porträts zeichnen
+  --no-marriages        keine Hochzeitssiegel malen
+  --couple-gap <px>     Lücke zwischen den breiten Kästen eines Ehepaars, 0..100
+                        (Standard 12; schmale Kästen berühren sich immer)
+  --lines <stil>        wie Eltern und Kinder verbunden sind:
+                          straight  Eltern genau über ihrem Kind (Standard)
+                          bent      Ehepaare stehen immer beieinander, rechtwinklige
+                                    Linien knicken ab, um sie zu erreichen
+                          curved    wie bent, mit weichen, baumartigen Ästen
+                          trunk     wie bent, mit hölzernen Ästen, die ihren eigenen
+                                    Bögen folgen, sich einen Stamm teilen und zu den
+                                    äußeren Generationen hin dünner werden
+  --layout <form>       Stamm-Linien: wie die Generationen angeordnet sind:
+                          standard  in geraden Reihen (Standard)
+                          fan       in Halbringen um die Person, wie eine
+                                    Baumkrone
+  --line-width <px>     gerade, geknickte und geschwungene Linien: ihre Breite, 0.5..8
+                        (Standard 1.5)
+  --marriage-line <px>  Breite der Linien zwischen auseinanderstehenden Partnern,
+                        0.5..8 (Standard 1.6)
+  --no-fill             Stamm-Linien: nur die Umrisse der Äste zeichnen
+  --no-boxes            nur den Baum zeichnen, ohne die Kästen der Personen
+  --sway <0..1>         Stamm-Linien: unregelmäßige seitliche Welle der Äste (0.5)
+  --irregularity <0..1> Stamm-Linien: unregelmäßige Dicke der Äste (0.4)
+  --collar <0..1>       Stamm-Linien: Verdickung, wo dünne Äste abgehen (0.5)
+  --foliage <0..1>      Stamm-Linien: Zweige und Blätter, wo der Baum endet (0.6)
+  --shoots <0..1>       Stamm-Linien: Triebe mit Blättern im freien Raum (0.5)
+  --shading <0..1>      Stamm-Linien: wie rund das Holz schattiert wird (0.6)
+  --bark <0..1>         Stamm-Linien: wie stark die Rinde zu sehen ist (0.35)
+  --thickness <0.25..4> Stamm-Linien: Faktor für die Breite der
+                        Äste (Standard 1)
+  --bent-lines          dasselbe wie --lines bent
+  --curved-lines        dasselbe wie --lines curved
+  --export <datei.png>  die Tafel als PNG-Datei speichern und beenden (kein Fenster)
+  --scale <faktor>      Auflösungsfaktor für --export (Standard 2)
+  --width <px>          Breite des exportierten PNG (ersetzt --scale)
+  --height <px>         Höhe des exportierten PNG (ersetzt --scale; mit --width wird
+                        die Tafel unter Beibehaltung ihrer Proportionen eingepasst)
+  --transparent         das PNG mit durchsichtigem Hintergrund exportieren
+  --lang <en|de>        Sprache des Fensters und der Meldungen
+                        (Standard: die Sprache des Systems)
+  -h, --help            diese Hilfe anzeigen

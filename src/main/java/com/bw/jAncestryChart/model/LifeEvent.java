@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.model;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jAncestryChart.gedcom.GedcomDate;
 
 /**
@@ -13,13 +15,7 @@ public record LifeEvent(String tag, GedcomDate date, String place) {
 
     public String label() {
         return switch (tag) {
-            case "BIRT" -> "Born";
-            case "CHR" -> "Christened";
-            case "BAPM" -> "Baptized";
-            case "DEAT" -> "Died";
-            case "BURI" -> "Buried";
-            case "CREM" -> "Cremated";
-            case "MARR" -> "Married";
+            case "BIRT", "CHR", "BAPM", "DEAT", "BURI", "CREM", "MARR" -> tr("event." + tag);
             default -> tag;
         };
     }
@@ -31,6 +27,6 @@ public record LifeEvent(String tag, GedcomDate date, String place) {
         if (d.isEmpty()) {
             return p;
         }
-        return p.isEmpty() ? d : d + ", " + p;
+        return p.isEmpty() ? d : tr("event.datePlace", d, p);
     }
 }

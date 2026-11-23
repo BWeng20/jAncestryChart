@@ -41,7 +41,8 @@ tasks.withType(Javadoc).configureEach {
 
 tasks.named('test') {
     useJUnitPlatform()
-    jvmArgs '-Djava.awt.headless=true'
+    // the tests expect the English texts, whatever the language of the machine (I18nTest checks German itself)
+    jvmArgs '-Djava.awt.headless=true', '-Duser.language=en', '-Duser.country=US'
 }
 
 tasks.named('jar') {

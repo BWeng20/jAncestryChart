@@ -1,5 +1,9 @@
 package com.bw.jAncestryChart.ui;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
+import com.bw.jAncestryChart.I18n;
+import com.bw.jAncestryChart.layout.ChartShape;
 import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.Growth;
 import com.bw.jAncestryChart.layout.LineStyle;
@@ -17,6 +21,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.FontMetrics;
 import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -35,12 +40,14 @@ final class TreeOptionsDialog extends JDialog {
     private static final long serialVersionUID = 1L;
 
     private final JComboBox<LineStyle> lineStyle = new JComboBox<>(LineStyle.values());
+    private final JComboBox<ChartShape> shapeBox = new JComboBox<>(ChartShape.values());
+    private final JLabel shapeLabel = new JLabel(tr("options.layout"));
     private final JSlider lineWidth = slider(percent(GenerationLayout.Settings.MIN_LINE_WIDTH / 10),
             percent(GenerationLayout.Settings.MAX_LINE_WIDTH / 10));
-    private final JLabel lineWidthLabel = new JLabel("Line width");
+    private final JLabel lineWidthLabel = new JLabel(tr("options.lineWidth"));
     private JLabel lineWidthText;
     private final JSlider marriageLine = slider(5, 80);
-    private final JCheckBox fill = new JCheckBox("Fill the wood");
+    private final JCheckBox fill = new JCheckBox(tr("options.fill"));
     private final JSlider thickness = slider(percent(GenerationLayout.Settings.MIN_THICKNESS),
             percent(GenerationLayout.Settings.MAX_THICKNESS));
     private final JSlider sway = slider(0, 100);
@@ -51,25 +58,28 @@ final class TreeOptionsDialog extends JDialog {
     private final JSlider shading = slider(0, 100);
     private final JSlider bark = slider(0, 100);
     /** Everything that only applies to the trunk style. */
-    private final JPanel shape = group("Wood shape");
-    private final JPanel surface = group("Surface");
-    private final JLabel thicknessLabel = new JLabel("Thickness");
+    private final JPanel shape = group(tr("options.group.shape"));
+    private final JPanel surface = group(tr("options.group.surface"));
+    private final JLabel thicknessLabel = new JLabel(tr("options.thickness"));
     private JLabel thicknessPercent;
-    /** All captions are as wide as the widest one, so the controls of all groups line up. */
-    private final int captionWidth = new JLabel().getFontMetrics(new JLabel().getFont())
-            .stringWidth("Irregular thickness") + 4;
+    /** All captions are as wide as the widest one (in any language), so the controls of all groups line up. */
+    private final int captionWidth = captionWidth("options.style", "options.layout", "options.lineWidth",
+            "options.marriageLine", "options.thickness", "options.sway", "options.irregularity", "options.collar",
+            "options.foliage", "options.shoots", "options.shading", "options.bark");
 
     /**
      * @param onLayout called when the line style or the shape of the wood changed (sliders: when let go)
      * @param onPaint  called while the marriage line, filling, shading or bark change
      */
-    TreeOptionsDialog(Frame owner, LineStyle style, double lineWidthValue, double marriageLineValue,
+    TreeOptionsDialog(Frame owner, LineStyle style, ChartShape shapeValue, double lineWidthValue,
+                      double marriageLineValue,
                       boolean fillValue, double thicknessValue,
                       Growth growth,
                       double shadingValue, double barkValue, Runnable onLayout, Runnable onPaint) {
-        super(owner, "Tree options", false);
+        super(owner, tr("options.title"), false);
         setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
         lineStyle.setSelectedItem(style);
+        shapeBox.setSelectedItem(shapeValue);
         lineWidth.setValue((int) Math.round(lineWidthValue * 10));
         marriageLine.setValue((int) Math.round(marriageLineValue * 10));
         fill.setSelected(fillValue);
@@ -82,37 +92,30 @@ final class TreeOptionsDialog extends JDialog {
         shading.setValue(percent(shadingValue));
         bark.setValue(percent(barkValue));
 
-        JPanel lines = group("Lines");
-        lineStyle.setToolTipText("<html><b>Straight:</b> parents stand right above their child and move apart where<br>"
-                + "their own parents need the room.<br>"
-                + "<b>Bent:</b> married couples always touch and right-angled lines bend to reach them.<br>"
-                + "<b>Curved:</b> like Bent, with smooth, tree-like branches.<br>"
-                + "<b>Trunk:</b> like Bent, but the connections are wood that grows like a tree and gets<br>"
-                + "thinner towards the outer generations.</html>");
-        row(lines, 0, caption("Style"), lineStyle, null);
-        lineWidthText = row(lines, 1, sized(lineWidthLabel), lineWidth,
-                "Straight, bent and curved lines: how wide they are", TreeOptionsDialog::pixels);
-        row(lines, 2, caption("Marriage line"), marriageLine,
-                "How wide the lines between partners standing apart are (all styles)", TreeOptionsDialog::pixels);
-        fill.setToolTipText("Fill the wood (otherwise only its outline is drawn)");
-        row(lines, 3, null, fill, null);
-        String thicknessTip = "How thick the wood is (100% = normal)";
-        thicknessPercent = row(lines, 4, sized(thicknessLabel), thickness, thicknessTip);
-        row(shape, 0, caption("Sway"), sway, "A gentle, irregular sideways wave along the branches");
-        row(shape, 1, caption("Irregular thickness"), irregularity,
-                "Small changes of the thickness along the branches");
-        row(shape, 2, caption("Branch collar"), collar, "The swelling where a thinner bough leaves the trunk");
-        row(shape, 3, caption("Twigs & leaves"), foliage,
-                "Crowns of twigs and leaves where the tree ends (0: the wood ends inside the boxes)");
-        row(shape, 4, caption("Shoots"), shoots,
-                "Small shoots with leaves growing from the wood into free space (0: none)");
-        row(surface, 0, caption("Shading"), shading, "Shades the wood round, lit from the left");
-        row(surface, 1, caption("Bark"), bark, "Lines of bark along the thicker branches");
+        JPanel lines = group(tr("options.group.lines"));
+        lineStyle.setToolTipText(tr("options.style.tip"));
+        row(lines, 0, caption(tr("options.style")), lineStyle, null);
+        row(lines, 1, sized(shapeLabel), shapeBox, tr("options.layout.tip"));
+        lineWidthText = row(lines, 2, sized(lineWidthLabel), lineWidth, tr("options.lineWidth.tip"),
+                TreeOptionsDialog::pixels);
+        row(lines, 3, caption(tr("options.marriageLine")), marriageLine, tr("options.marriageLine.tip"),
+                TreeOptionsDialog::pixels);
+        fill.setToolTipText(tr("options.fill.tip"));
+        row(lines, 4, null, fill, null);
+        thicknessPercent = row(lines, 5, sized(thicknessLabel), thickness, tr("options.thickness.tip"));
+        row(shape, 0, caption(tr("options.sway")), sway, tr("options.sway.tip"));
+        row(shape, 1, caption(tr("options.irregularity")), irregularity, tr("options.irregularity.tip"));
+        row(shape, 2, caption(tr("options.collar")), collar, tr("options.collar.tip"));
+        row(shape, 3, caption(tr("options.foliage")), foliage, tr("options.foliage.tip"));
+        row(shape, 4, caption(tr("options.shoots")), shoots, tr("options.shoots.tip"));
+        row(surface, 0, caption(tr("options.shading")), shading, tr("options.shading.tip"));
+        row(surface, 1, caption(tr("options.bark")), bark, tr("options.bark.tip"));
 
         lineStyle.addActionListener(e -> {
             updateEnabled();
             onLayout.run();
         });
+        shapeBox.addActionListener(e -> onLayout.run());
         for (JSlider s : new JSlider[] {lineWidth, thickness, sway, irregularity, collar, foliage, shoots}) {
             s.addChangeListener(e -> {
                 if (!s.getValueIsAdjusting()) {
@@ -134,8 +137,7 @@ final class TreeOptionsDialog extends JDialog {
         groups.add(lines, c);
         groups.add(shape, c);
         groups.add(surface, c);
-        JLabel hint = new JLabel("<html>The line width applies to Straight, Bent and Curved, the marriage line<br>"
-                + "to all styles; filling, thickness, wood shape and surface to Trunk.</html>");
+        JLabel hint = new JLabel(tr("options.hint"));
         hint.setEnabled(false);
         JPanel content = new JPanel(new BorderLayout(0, 4));
         content.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
@@ -159,6 +161,11 @@ final class TreeOptionsDialog extends JDialog {
 
     LineStyle lineStyle() {
         return (LineStyle) lineStyle.getSelectedItem();
+    }
+
+    /** Trunk style: in rows or as a fan. */
+    ChartShape shape() {
+        return (ChartShape) shapeBox.getSelectedItem();
     }
 
     /** Width of the lines between partners standing apart, in pixels. */
@@ -199,6 +206,8 @@ final class TreeOptionsDialog extends JDialog {
         lineWidthLabel.setEnabled(!wood);
         lineWidthText.setEnabled(!wood);
         fill.setEnabled(wood);
+        shapeBox.setEnabled(wood);
+        shapeLabel.setEnabled(wood);
         thickness.setEnabled(wood);
         thicknessLabel.setEnabled(wood);
         thicknessPercent.setEnabled(wood);
@@ -230,6 +239,16 @@ final class TreeOptionsDialog extends JDialog {
         return panel;
     }
 
+    private static int captionWidth(String... keys) {
+        JLabel probe = new JLabel();
+        FontMetrics fm = probe.getFontMetrics(probe.getFont());
+        int widest = 0;
+        for (String key : keys) {
+            widest = Math.max(widest, fm.stringWidth(tr(key)));
+        }
+        return widest + 4;
+    }
+
     private JLabel caption(String text) {
         return sized(new JLabel(text));
     }
@@ -244,7 +263,7 @@ final class TreeOptionsDialog extends JDialog {
      * {@code null}).
      */
     private JLabel row(JPanel panel, int y, JLabel label, JComponent control, String tooltip) {
-        return row(panel, y, label, control, tooltip, value -> value + "%");
+        return row(panel, y, label, control, tooltip, value -> tr("unit.percent", value));
     }
 
     /** Like {@link #row(JPanel, int, JLabel, JComponent, String)}, with the slider's value shown by {@code format}. */
@@ -271,7 +290,7 @@ final class TreeOptionsDialog extends JDialog {
             Runnable update = () -> value.setText(format.apply(slider.getValue()));
             update.run();
             slider.addChangeListener(e -> update.run());
-            value.setPreferredSize(new Dimension(value.getFontMetrics(value.getFont()).stringWidth("8.0 px") + 6,
+            value.setPreferredSize(new Dimension(value.getFontMetrics(value.getFont()).stringWidth(pixels(80)) + 6,
                     value.getPreferredSize().height));
             c.fill = GridBagConstraints.NONE;
             c.weightx = 0;
@@ -284,9 +303,9 @@ final class TreeOptionsDialog extends JDialog {
         return null;
     }
 
-    /** A slider value in tenths of a pixel as text, e.g. {@code 1.5 px}. */
+    /** A slider value in tenths of a pixel as text, e.g. {@code 1.5 px} (German: {@code 1,5 px}). */
     private static String pixels(int tenths) {
-        return tenths / 10 + "." + tenths % 10 + " px";
+        return tr("unit.px", String.format(I18n.locale(), "%.1f", tenths / 10.0));
     }
 
     private static int percent(double value) {

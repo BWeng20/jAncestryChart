@@ -1,0 +1,52 @@
+Usage: java -jar jAncestryChart.jar [options] [file.ged]
+
+  file.ged              GEDCOM 7 file to open
+  --root <id|name>      person the chart is about, e.g. I5 or "Brigitte Klapper"
+                        (default: the person with the most known ancestors)
+  --mode <mode>         ancestors (default) or descendants
+  --generations <n>     how many generations to show (default 8)
+  --spacing <0.5..3>    distance between generations and neighbours (default 1)
+  --compact-from <n>    narrow upright boxes from generation n on
+                        (default 4)
+  --no-portraits        do not draw portraits
+  --no-marriages        do not paint marriage seals
+  --couple-gap <px>     gap between the wide boxes of a married couple, 0..100
+                        (default 12; narrow boxes always touch)
+  --lines <style>       how parents and children are connected:
+                          straight  parents right above their child (default)
+                          bent      married parents always touch, right-angled
+                                    lines bend to reach them
+                          curved    like bent, with smooth tree-like branches
+                          trunk     like bent, with wooden boughs that grow along
+                                    their own curves, share their trunk and get
+                                    thinner towards the outer generations
+  --layout <shape>      trunk lines: how the generations are arranged:
+                          standard  in straight rows (default)
+                          fan       in half-rings around the person, like
+                                    a tree crown
+  --line-width <px>     straight, bent and curved lines: their width, 0.5..8
+                        (default 1.5)
+  --marriage-line <px>  width of the lines between partners standing apart,
+                        0.5..8 (default 1.6)
+  --no-fill             trunk lines: draw only the outlines of the branches
+  --no-boxes            draw only the tree, without the boxes of the people
+  --sway <0..1>         trunk lines: irregular sideways wave of the branches (0.5)
+  --irregularity <0..1> trunk lines: irregular thickness of the branches (0.4)
+  --collar <0..1>       trunk lines: swelling where thin boughs leave (0.5)
+  --foliage <0..1>      trunk lines: twigs and leaves where the tree ends (0.6)
+  --shoots <0..1>       trunk lines: shoots with leaves in free space (0.5)
+  --shading <0..1>      trunk lines: how round the wood is shaded (0.6)
+  --bark <0..1>         trunk lines: how strongly bark shows (0.35)
+  --thickness <0.25..4> trunk lines: factor for the width of the
+                        branches (default 1)
+  --bent-lines          same as --lines bent
+  --curved-lines        same as --lines curved
+  --export <file.png>   render the chart into a PNG file and exit (no window)
+  --scale <factor>      resolution factor for --export (default 2)
+  --width <px>          width of the exported PNG (overrides --scale)
+  --height <px>         height of the exported PNG (overrides --scale; with --width
+                        the chart is fitted into that box, keeping its proportions)
+  --transparent         export the PNG with a transparent background
+  --lang <en|de>        language of the window and messages
+                        (default: the language of the system)
+  -h, --help            show this help

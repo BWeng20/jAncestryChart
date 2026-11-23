@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.gedcom;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -66,7 +68,7 @@ public final class GedcomReader {
             }
             Matcher m = LINE.matcher(line);
             if (!m.matches()) {
-                warnings.add("Line " + lineNumber + ": not a GEDCOM line, skipped: " + abbreviate(line));
+                warnings.add(tr("warn.notGedcom", String.valueOf(lineNumber), abbreviate(line)));
                 continue;
             }
             int level = Integer.parseInt(m.group(1));
@@ -76,15 +78,15 @@ public final class GedcomReader {
 
             if (tag.equals("CONT") || tag.equals("CONC")) {
                 if (level == 0 || stack.size() < level) {
-                    warnings.add("Line " + lineNumber + ": " + tag + " without a line to continue, skipped");
+                    warnings.add(tr("warn.nothingToContinue", String.valueOf(lineNumber), tag));
                 } else {
                     stack.get(level - 1).continueValue(unescape(payload == null ? "" : payload), tag.equals("CONT"));
                 }
                 continue;
             }
             if (level > stack.size()) {
-                warnings.add("Line " + lineNumber + ": level " + level + " follows level " + (stack.size() - 1)
-                        + "; treated as level " + stack.size());
+                warnings.add(tr("warn.levelJump", String.valueOf(lineNumber), String.valueOf(level),
+                        String.valueOf(stack.size() - 1), String.valueOf(stack.size())));
                 level = stack.size();
             }
             while (stack.size() > level) {
@@ -111,7 +113,7 @@ public final class GedcomReader {
             if (level == 0) {
                 records.add(node);
                 if (xref != null && index.putIfAbsent(xref, node) != null) {
-                    warnings.add("Line " + lineNumber + ": duplicate identifier @" + xref + "@ ignored");
+                    warnings.add(tr("warn.duplicateId", String.valueOf(lineNumber), xref));
                 }
             } else {
                 stack.get(level - 1).addChild(node);
@@ -120,16 +122,16 @@ public final class GedcomReader {
         }
 
         if (records.isEmpty()) {
-            throw new GedcomException("No GEDCOM records found" + (source == null ? "" : " in " + source.getFileName()));
+            throw new GedcomException(source == null ? tr("error.noRecords")
+                    : tr("error.noRecordsIn", source.getFileName()));
         }
         if (!records.get(0).tag().equals("HEAD")) {
-            warnings.add("The file does not start with a HEAD record");
+            warnings.add(tr("warn.noHead"));
         }
         GedcomDocument doc = new GedcomDocument(records, index, warnings, source);
         String version = doc.version();
         if (!doc.isGedcom7()) {
-            warnings.add(0, "GEDCOM version " + (version.isEmpty() ? "unknown" : version)
-                    + " – read leniently; jAncestryChart is built for GEDCOM 7");
+            warnings.add(0, tr("warn.version", version.isEmpty() ? tr("warn.versionUnknown") : version));
         }
         return new GedcomDocument(records, index, warnings, source);
     }
@@ -160,7 +162,7 @@ public final class GedcomReader {
                     .decode(ByteBuffer.wrap(bytes, offset, bytes.length - offset))
                     .toString();
         } catch (CharacterCodingException e) {
-            warnings.add("The file is not valid UTF-8 (required by GEDCOM 7); read as Windows-1252 instead");
+            warnings.add(tr("warn.notUtf8"));
             return new String(bytes, offset, bytes.length - offset, Charset.forName("windows-1252"));
         }
     }

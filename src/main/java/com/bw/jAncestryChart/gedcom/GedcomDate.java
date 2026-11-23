@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.gedcom;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -19,17 +21,18 @@ public final class GedcomDate implements Comparable<GedcomDate> {
     public enum Qualifier { EXACT, ABOUT, CALCULATED, ESTIMATED, BEFORE, AFTER, BETWEEN, FROM, TO, FROM_TO, UNPARSED }
 
     public enum Calendar {
-        GREGORIAN("", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"),
-        JULIAN(" (Julian)", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"),
-        FRENCH_R(" (French Republican)", "VEND", "BRUM", "FRIM", "NIVO", "PLUV", "VENT", "GERM", "FLOR", "PRAI",
+        GREGORIAN(null, "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"),
+        JULIAN("calendar.JULIAN", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"),
+        FRENCH_R("calendar.FRENCH_R", "VEND", "BRUM", "FRIM", "NIVO", "PLUV", "VENT", "GERM", "FLOR", "PRAI",
                 "MESS", "THER", "FRUC", "COMP"),
-        HEBREW(" (Hebrew)", "TSH", "CSH", "KSL", "TVT", "SHV", "ADR", "ADS", "NSN", "IYR", "SVN", "TMZ", "AAV", "ELL");
+        HEBREW("calendar.HEBREW", "TSH", "CSH", "KSL", "TVT", "SHV", "ADR", "ADS", "NSN", "IYR", "SVN", "TMZ", "AAV", "ELL");
 
-        private final String suffix;
+        /** The key of the note after a date in this calendar, e.g. {@code (Julian)}; none for Gregorian. */
+        private final String suffixKey;
         private final List<String> months;
 
-        Calendar(String suffix, String... months) {
-            this.suffix = suffix;
+        Calendar(String suffixKey, String... months) {
+            this.suffixKey = suffixKey;
             this.months = List.of(months);
         }
 
@@ -38,27 +41,28 @@ public final class GedcomDate implements Comparable<GedcomDate> {
         }
 
         String monthName(int month) {
-            String token = months.get(month - 1);
             if (this == GREGORIAN || this == JULIAN) {
-                return token.charAt(0) + token.substring(1).toLowerCase(Locale.ROOT);
+                return tr("month." + month);
             }
-            return token;
+            return months.get(month - 1);
         }
     }
 
     /** One calendar date. Month and day are 0 when unknown; BCE years are negative. */
     public record Point(Calendar calendar, int year, int month, int day) {
 
+        /** In the user's language, e.g. {@code 3 Mar 1700 (Julian)} or {@code 3. März 1700 (julianisch)}. */
         public String display() {
-            StringBuilder sb = new StringBuilder();
-            if (day > 0) {
-                sb.append(day).append(' ');
+            String y = GedcomDate.year(year);
+            String text;
+            if (day > 0 && month > 0) {
+                text = tr("date.dayMonthYear", String.valueOf(day), calendar.monthName(month), y);
+            } else if (month > 0) {
+                text = tr("date.monthYear", calendar.monthName(month), y);
+            } else {
+                text = y;
             }
-            if (month > 0) {
-                sb.append(calendar.monthName(month)).append(' ');
-            }
-            sb.append(year < 0 ? (-year) + " BCE" : String.valueOf(year));
-            return sb.append(calendar.suffix).toString();
+            return calendar.suffixKey == null ? text : tr("date.inCalendar", text, tr(calendar.suffixKey));
         }
 
         long sortKey() {
@@ -239,26 +243,20 @@ public final class GedcomDate implements Comparable<GedcomDate> {
         };
     }
 
-    /** Readable English text, e.g. {@code about 1806} or {@code between 1820 and 1830}. */
+    /** Readable text in the user's language, e.g. {@code about 1806} or {@code between 1820 and 1830}. */
     public String toDisplayString() {
         String text = switch (qualifier) {
             case EXACT -> start.display();
-            case ABOUT -> "about " + start.display();
-            case CALCULATED -> "calculated " + start.display();
-            case ESTIMATED -> "estimated " + start.display();
-            case BEFORE -> "before " + start.display();
-            case AFTER -> "after " + start.display();
-            case BETWEEN -> "between " + start.display() + " and " + end.display();
-            case FROM -> "from " + start.display();
-            case TO -> "to " + end.display();
-            case FROM_TO -> "from " + start.display() + " to " + end.display();
+            case ABOUT, CALCULATED, ESTIMATED, BEFORE, AFTER, FROM -> tr("date." + qualifier.name(), start.display());
+            case TO -> tr("date.TO", end.display());
+            case BETWEEN, FROM_TO -> tr("date." + qualifier.name(), start.display(), end.display());
             case UNPARSED -> raw;
         };
-        return phrase != null && qualifier != Qualifier.UNPARSED ? text + " (" + phrase + ")" : text;
+        return phrase != null && qualifier != Qualifier.UNPARSED ? tr("date.withPhrase", text, phrase) : text;
     }
 
     private static String year(int y) {
-        return y < 0 ? (-y) + " BCE" : String.valueOf(y);
+        return y < 0 ? tr("date.bce", String.valueOf(-y)) : String.valueOf(y);
     }
 
     private long sortKey() {
