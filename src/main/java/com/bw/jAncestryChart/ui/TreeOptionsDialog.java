@@ -55,6 +55,9 @@ final class TreeOptionsDialog extends JDialog {
     private final JSlider collar = slider(0, 100);
     private final JSlider foliage = slider(0, 100);
     private final JSlider shoots = slider(0, 100);
+    private final JSlider shootLength = slider(0, 100);
+    private final JSlider rootWidth = slider(0, 100);
+    private final JSlider rootLength = slider(0, 100);
     private final JSlider shading = slider(0, 100);
     private final JSlider bark = slider(0, 100);
     /** Everything that only applies to the trunk style. */
@@ -65,7 +68,8 @@ final class TreeOptionsDialog extends JDialog {
     /** All captions are as wide as the widest one (in any language), so the controls of all groups line up. */
     private final int captionWidth = captionWidth("options.style", "options.layout", "options.lineWidth",
             "options.marriageLine", "options.thickness", "options.sway", "options.irregularity", "options.collar",
-            "options.foliage", "options.shoots", "options.shading", "options.bark");
+            "options.foliage", "options.shoots", "options.shootLength", "options.rootWidth", "options.rootLength",
+            "options.shading", "options.bark");
 
     /**
      * @param onLayout called when the line style or the shape of the wood changed (sliders: when let go)
@@ -89,6 +93,9 @@ final class TreeOptionsDialog extends JDialog {
         collar.setValue(percent(growth.collar()));
         foliage.setValue(percent(growth.foliage()));
         shoots.setValue(percent(growth.shoots()));
+        shootLength.setValue(percent(growth.shootLength()));
+        rootWidth.setValue(percent(growth.rootWidth()));
+        rootLength.setValue(percent(growth.rootLength()));
         shading.setValue(percent(shadingValue));
         bark.setValue(percent(barkValue));
 
@@ -108,6 +115,9 @@ final class TreeOptionsDialog extends JDialog {
         row(shape, 2, caption(tr("options.collar")), collar, tr("options.collar.tip"));
         row(shape, 3, caption(tr("options.foliage")), foliage, tr("options.foliage.tip"));
         row(shape, 4, caption(tr("options.shoots")), shoots, tr("options.shoots.tip"));
+        row(shape, 5, caption(tr("options.shootLength")), shootLength, tr("options.shootLength.tip"));
+        row(shape, 6, caption(tr("options.rootWidth")), rootWidth, tr("options.rootWidth.tip"));
+        row(shape, 7, caption(tr("options.rootLength")), rootLength, tr("options.rootLength.tip"));
         row(surface, 0, caption(tr("options.shading")), shading, tr("options.shading.tip"));
         row(surface, 1, caption(tr("options.bark")), bark, tr("options.bark.tip"));
 
@@ -116,7 +126,8 @@ final class TreeOptionsDialog extends JDialog {
             onLayout.run();
         });
         shapeBox.addActionListener(e -> onLayout.run());
-        for (JSlider s : new JSlider[] {lineWidth, thickness, sway, irregularity, collar, foliage, shoots}) {
+        for (JSlider s : new JSlider[] {lineWidth, thickness, sway, irregularity, collar, foliage, shoots,
+                shootLength, rootWidth, rootLength}) {
             s.addChangeListener(e -> {
                 if (!s.getValueIsAdjusting()) {
                     onLayout.run();
@@ -188,7 +199,8 @@ final class TreeOptionsDialog extends JDialog {
 
     Growth growth() {
         return new Growth(sway.getValue() / 100.0, irregularity.getValue() / 100.0, collar.getValue() / 100.0,
-                foliage.getValue() / 100.0, shoots.getValue() / 100.0);
+                foliage.getValue() / 100.0, shoots.getValue() / 100.0, shootLength.getValue() / 100.0,
+                rootWidth.getValue() / 100.0, rootLength.getValue() / 100.0);
     }
 
     double shading() {

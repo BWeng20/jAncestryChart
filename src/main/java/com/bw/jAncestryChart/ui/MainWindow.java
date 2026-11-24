@@ -20,6 +20,8 @@ import com.bw.jAncestryChart.model.GedcomModelBuilder;
 import com.bw.jAncestryChart.model.Person;
 import com.bw.jAncestryChart.render.PortraitCache;
 import com.bw.jAncestryChart.render.TreeExporter;
+import com.bw.jAncestryChart.layout.SealStyle;
+import com.bw.jAncestryChart.render.NameEmphasis;
 import com.bw.jAncestryChart.render.TreeRenderer;
 
 import javax.swing.*;
@@ -67,6 +69,8 @@ public final class MainWindow extends JFrame {
     private final JCheckBox boxesBox = new JCheckBox(tr("main.boxes"), true);
     private final JCheckBox portraitsBox = new JCheckBox(tr("main.portraits"), true);
     private final JCheckBox marriagesBox = new JCheckBox(tr("main.marriages"), true);
+    private final JComboBox<SealStyle> sealBox = new JComboBox<>(SealStyle.values());
+    private final JComboBox<NameEmphasis> emphasisBox = new JComboBox<>(NameEmphasis.values());
     private final JLabel status = new JLabel(" ");
     private final TreeOptionsDialog treeOptions;
     private final transient Action exportAction;
@@ -142,7 +146,8 @@ public final class MainWindow extends JFrame {
                 options.fillBranches(),
                 options.thickness(),
                 new Growth(options.sway(), options.irregularity(), options.collar(), options.foliage(),
-                options.shoots()),
+                options.shoots(), options.shootLength(),
+                options.rootWidth(), options.rootLength()),
                 options.shading(), options.bark(), this::rebuild, () -> canvas.setRenderOptions(renderOptions()));
         modeBox.setSelectedItem(options.mode());
         generationsModel.setValue(options.generations());
@@ -154,6 +159,10 @@ public final class MainWindow extends JFrame {
         marriagesBox.setToolTipText(tr("main.marriages.tip"));
         boxesBox.setSelected(options.boxes());
         boxesBox.setToolTipText(tr("main.boxes.tip"));
+        emphasisBox.setSelectedItem(options.emphasis());
+        sealBox.setSelectedItem(options.seal());
+        sealBox.setToolTipText(tr("main.seal.tip"));
+        sealBox.setEnabled(options.marriages());
 
         Action openAction = action(tr("main.open"), KeyEvent.VK_O, e -> chooseFile());
         exportAction = action(tr("main.export"), KeyEvent.VK_E, e -> exportPng());
@@ -200,8 +209,13 @@ public final class MainWindow extends JFrame {
             }
         });
         portraitsBox.addActionListener(e -> rebuild());
-        marriagesBox.addActionListener(e -> rebuild());
+        marriagesBox.addActionListener(e -> {
+            sealBox.setEnabled(marriagesBox.isSelected());
+            rebuild();
+        });
+        sealBox.addActionListener(e -> rebuild());
         boxesBox.addActionListener(e -> canvas.setRenderOptions(renderOptions()));
+        emphasisBox.addActionListener(e -> canvas.setRenderOptions(renderOptions()));
         canvas.setPersonClickHandler(this::setRoot);
         canvas.setPersonMenu(person -> RelativesMenu.create(person, root, this::setRoot));
         canvas.addMouseListener(new MouseAdapter() {
@@ -309,6 +323,16 @@ public final class MainWindow extends JFrame {
         bar.add(boxesBox);
         bar.add(portraitsBox);
         bar.add(marriagesBox);
+        sealBox.setMaximumSize(sealBox.getPreferredSize());
+        bar.add(sealBox);
+        bar.addSeparator();
+        JLabel emphasisLabel = new JLabel(tr("main.emphasis") + " ");
+        String emphasisTip = tr("main.emphasis.tip");
+        emphasisLabel.setToolTipText(emphasisTip);
+        emphasisBox.setToolTipText(emphasisTip);
+        emphasisBox.setMaximumSize(emphasisBox.getPreferredSize());
+        bar.add(emphasisLabel);
+        bar.add(emphasisBox);
         bar.addSeparator();
         bar.add(treeOptionsAction);
         bar.add(Box.createHorizontalGlue());
@@ -491,7 +515,8 @@ public final class MainWindow extends JFrame {
         GenerationLayout.Settings settings = new GenerationLayout.Settings(portraitsBox.isSelected(),
                 marriagesBox.isSelected(), spacingSlider.getValue() / 100.0, compactModel.getNumber().intValue(),
                 treeOptions.lineStyle(), coupleGapModel.getNumber().doubleValue(), treeOptions.thickness(),
-                treeOptions.lineWidth(), treeOptions.growth(), treeOptions.shape());
+                treeOptions.lineWidth(), treeOptions.growth(), treeOptions.shape(),
+                (SealStyle) sealBox.getSelectedItem());
         BranchNode nodes = new TreeBuilder().build(root, mode, generations);
         TreeLayout layout = new GenerationLayout(settings).layout(nodes, mode);
         canvas.setRenderOptions(renderOptions());
@@ -609,7 +634,8 @@ public final class MainWindow extends JFrame {
 
     private TreeRenderer.Options renderOptions() {
         return new TreeRenderer.Options(portraitsBox.isSelected(), treeOptions.fill(), boxesBox.isSelected(),
-                treeOptions.shading(), treeOptions.bark(), treeOptions.marriageLine());
+                treeOptions.shading(), treeOptions.bark(), treeOptions.marriageLine(), false,
+                (NameEmphasis) emphasisBox.getSelectedItem());
     }
 
     private void showError(String message) {

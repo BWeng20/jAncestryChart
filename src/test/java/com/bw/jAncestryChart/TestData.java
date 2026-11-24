@@ -30,7 +30,7 @@ public final class TestData {
     /**
      * A tree from families written as {@code "F1: I2 + I3 > I4 I5"}: husband + wife &gt; children, with
      * {@code -} for an unknown partner; {@code "F1 div: ..."} for a divorced couple. Husbands are male,
-     * wives female.
+     * wives female. {@code "F1 m=12_MAR_1890: ..."} gives the marriage date (underscores for spaces).
      */
     public static FamilyTree families(String... families) {
         java.util.Map<String, StringBuilder> people = new java.util.LinkedHashMap<>();
@@ -42,8 +42,12 @@ public final class TestData {
             String[] parts = idAndRest[1].split(">");
             String[] couple = parts[0].split("\\+");
             fams.append("0 @").append(fam).append("@ FAM\n");
-            if (head.length > 1 && head[1].equals("div")) {
-                fams.append("1 DIV Y\n");
+            for (int h = 1; h < head.length; h++) {
+                if (head[h].equals("div")) {
+                    fams.append("1 DIV Y\n");
+                } else if (head[h].startsWith("m=")) {
+                    fams.append("1 MARR\n2 DATE ").append(head[h].substring(2).replace('_', ' ')).append('\n');
+                }
             }
             String[][] roles = {{couple[0].trim(), "HUSB", "M"}, {couple.length > 1 ? couple[1].trim() : "-", "WIFE", "F"}};
             for (String[] role : roles) {

@@ -1,5 +1,7 @@
 package com.bw.jAncestryChart.layout;
 
+import static com.bw.jAncestryChart.I18n.tr;
+
 import com.bw.jAncestryChart.gedcom.GedcomDate;
 import com.bw.jAncestryChart.model.Family;
 
@@ -28,23 +30,35 @@ import java.awt.geom.Rectangle2D;
  * @param angle     how far the seal is turned (radians, clockwise on the screen; 0 except in a fan chart)
  * @param line      the line between partners standing apart if it is not straight (in a fan chart it follows
  *                  the ring), otherwise {@code null}
+ * @param bend      how strongly the seal is bent around the centre of a fan chart, like the boxes on the rings
+ *                  ({@link Bend}): 1 / its distance from there; 0: straight
+ * @param sealStyle how the seal shows its text
  */
 public record Couple(Family family, BranchNode first, BranchNode second, double x, double y, double sealWidth,
-                     boolean glued, Path2D bracket, double angle, Path2D line) {
+                     boolean glued, Path2D bracket, double angle, Path2D line, double bend, SealStyle sealStyle) {
+
+    public Couple {
+        sealStyle = sealStyle == null ? SealStyle.TWO_LINES : sealStyle;
+    }
 
     /** Upright, in a row. */
     public Couple(Family family, BranchNode first, BranchNode second, double x, double y, double sealWidth,
-                  boolean glued, Path2D bracket) {
-        this(family, first, second, x, y, sealWidth, glued, bracket, 0, null);
+                  boolean glued, Path2D bracket, SealStyle sealStyle) {
+        this(family, first, second, x, y, sealWidth, glued, bracket, 0, null, 0, sealStyle);
     }
 
     public boolean hasSeal() {
         return sealWidth > 0;
     }
 
-    /** The text on the seal: the full date if it is exact (only the year on narrow boxes); "div." for a divorce. */
+    /** The text on the seal: the full date if it is exact (only the year on narrow boxes); "div." if divorced. */
     public String label() {
         return note(family, !first.isNarrow());
+    }
+
+    /** Height of the seal. */
+    public double sealHeight() {
+        return sealStyle.height(label());
     }
 
     /** The rectangle around the seal (around the turned seal in a fan chart). */
@@ -52,16 +66,27 @@ public record Couple(Family family, BranchNode first, BranchNode second, double 
         return sealShape().getBounds2D();
     }
 
-    /** The seal's area, turned as the seal is. */
+    /** The seal's area, turned (and bent) as the seal is. */
     public Shape sealShape() {
-        double h = LabelGeometry.BADGE_HEIGHT;
-        Rectangle2D upright = new Rectangle2D.Double(x - sealWidth / 2, y - h / 2, sealWidth, h);
-        return angle == 0 ? upright : AffineTransform.getRotateInstance(angle, x, y).createTransformedShape(upright);
+        return sealShape(0);
+    }
+
+    /** The seal's area with a margin all round, turned (and bent) as the seal is. */
+    public Shape sealShape(double margin) {
+        double h = sealHeight();
+        if (angle == 0 && bend == 0) {
+            return new Rectangle2D.Double(x - sealWidth / 2 - margin, y - h / 2 - margin, sealWidth + 2 * margin,
+                    h + 2 * margin);
+        }
+        AffineTransform place = AffineTransform.getTranslateInstance(x, y);
+        place.rotate(angle);
+        return place.createTransformedShape(Bend.shape(new Rectangle2D.Double(-sealWidth / 2 - margin,
+                -h / 2 - margin, sealWidth + 2 * margin, h + 2 * margin), bend));
     }
 
     /**
      * Short marriage text: the full date if it is exact and {@code full} is set, otherwise the year;
-     * with "div." for a divorce. Empty if nothing is known.
+     * with a note for a divorce ("div."). Empty if nothing is known.
      */
     public static String note(Family family, boolean full) {
         if (family == null) {
@@ -73,7 +98,7 @@ public record Couple(Family family, BranchNode first, BranchNode second, double 
             date = full && d.qualifier() == GedcomDate.Qualifier.EXACT ? d.toDisplayString() : d.yearLabel();
         }
         if (family.isDivorced()) {
-            return date.isEmpty() ? "div." : date + ", div.";
+            return date.isEmpty() ? tr("seal.divorced") : tr("seal.dateDivorced", date);
         }
         return date;
     }

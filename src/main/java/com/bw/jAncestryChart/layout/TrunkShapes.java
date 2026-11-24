@@ -39,10 +39,12 @@ final class TrunkShapes {
 
     /** Taper exponent: a little fuller than linear near the base. */
     static final double TAPER_POWER = 0.85;
-    /** Part of the bough (from the base) that flares at the foot of the tree. */
+    /** Part of the bough (from the base) that flares at the foot of the tree, at least. */
     static final double FLARE_LENGTH = 0.15;
     /** How much the flare adds to the half-width at the very base, as a share of the base width. */
     static final double FLARE = 0.25;
+    /** The flare reaches at most this share of the bough up. */
+    static final double MAX_FLARE_LENGTH = 0.35;
     /** How far the wood enters a box from the side it comes from, as a share of its sideways way. */
     static final double LEAN = 0.12;
     /** The largest sag: how much earlier (as a share of its height) a far-reaching bough makes its way. */
@@ -134,6 +136,14 @@ final class TrunkShapes {
         }
         double last = s1;
         double sTop0 = Double.isNaN(b.baseTop()) ? Double.NaN : (b.baseTop() - b.by()) / height;
+        if (b.foot() && b.through()) {
+            // at the foot of the tree the boughs rise upright from the root's box and part in one even arc each:
+            // they leave the trunk gradually (together at first), and no bough turns more tightly than it is
+            // thick (a tight turn would fold its inner edge into a corner)
+            List<double[]> spine = monotoneCubic(bridged(b, height, 0, sEntry, entryX, way, middle, sideways),
+                    SAMPLES_PER_SEGMENT);
+            return finish(b, growth, spine, height, sEntry, s1, dominance);
+        }
         if (!b.foot() && b.through() && sTop0 > 0.05 && sTop0 < sEntry - 0.12) {
             // forked in a box, on into the next box: the whole way is drawn as smooth curves
             List<double[]> spine = monotoneCubic(bridged(b, height, sTop0, sEntry, entryX, way, middle, sideways),
@@ -204,7 +214,8 @@ final class TrunkShapes {
         // of at most 2.5 times its mean slope does not)
         double inRise = sTop * abs;
         double inWay = (xTop - b.bx()) * side;
-        double phiA = inWay > 0 ? Math.min(Math.min(MAX_EXIT, 0.6 * mean), Math.atan(2.5 * inWay / inRise)) : 0;
+        double phiA = inWay > 0 && inRise > 0
+                ? Math.min(Math.min(MAX_EXIT, 0.6 * mean), Math.atan(2.5 * inWay / inRise)) : 0;
         // the same at the upper box's edge, where the bough straightens up towards its fork
         double parRise = (1 - sEntry) * abs;
         double parWay = (b.exitX() - entryX) * side;
@@ -212,11 +223,13 @@ final class TrunkShapes {
 
         List<double[]> points = new ArrayList<>();
         points.add(new double[] {0, b.bx()});
-        for (int i = 1; i < INSIDE_POINTS; i++) {
-            double t = (double) i / INSIDE_POINTS;
-            points.add(new double[] {t * sTop, hermite(t, b.bx(), 0, xTop, side * Math.tan(phiA) * inRise)});
+        if (sTop > 0) {
+            for (int i = 1; i < INSIDE_POINTS; i++) {
+                double t = (double) i / INSIDE_POINTS;
+                points.add(new double[] {t * sTop, hermite(t, b.bx(), 0, xTop, side * Math.tan(phiA) * inRise)});
+            }
+            points.add(new double[] {sTop, xTop});
         }
-        points.add(new double[] {sTop, xTop});
         double lastS = sTop;
         for (double[] p : bridge(Math.abs(across), rise, phiA, phiB)) {
             double si = sTop + p[1] / abs;
@@ -272,6 +285,11 @@ final class TrunkShapes {
             }
         }
         double begin = Math.min(Math.max(s1, free), 0.5 * sEntry);
+        // the flare at the foot reaches about one and a half times the trunk's width up (however long the way
+        // to the parents is), so it swells gently; with roots below the box the foot is there, not here
+        boolean flare = b.foot() && growth.rootLength() <= 0;
+        double flareLength = Math.max(FLARE_LENGTH,
+                Math.min(MAX_FLARE_LENGTH, 1.5 * b.baseWidth() / Math.max(1, Math.abs(height) * sEntry)));
         double[] x = new double[n];
         double[] y = new double[n];
         double[] half = new double[n];
@@ -282,7 +300,7 @@ final class TrunkShapes {
             x[i] = spine.get(i)[1] + amplitude * fade * sway.at(u);
             y[i] = b.by() + si * height;
             double t = Math.min(1, si / sEntry);
-            double h = halfWidth(t, b.baseWidth(), b.tipWidth(), b.foot());
+            double h = halfWidth(t, b.baseWidth(), b.tipWidth(), flare, flareLength);
             h *= 1 + growth.irregularity() * IRREGULARITY * fade * thickness.at(u);
             // the collar swells where the bough leaves the trunk; it grows from nothing at the fork itself,
             // so the bough still starts exactly as wide as the trunk
@@ -384,9 +402,14 @@ final class TrunkShapes {
      * the base.
      */
     static double halfWidth(double t, double baseWidth, double tipWidth, boolean flare) {
+        return halfWidth(t, baseWidth, tipWidth, flare, FLARE_LENGTH);
+    }
+
+    /** As above, with a flare reaching {@code flareLength} (a share of the bough) up. */
+    static double halfWidth(double t, double baseWidth, double tipWidth, boolean flare, double flareLength) {
         double half = 0.5 * (baseWidth * Math.pow(1 - t, TAPER_POWER) + tipWidth * t);
-        if (flare && t < FLARE_LENGTH) {
-            double f = (FLARE_LENGTH - t) / FLARE_LENGTH;
+        if (flare && t < flareLength) {
+            double f = (flareLength - t) / flareLength;
             half += f * f * baseWidth * FLARE;
         }
         return half;

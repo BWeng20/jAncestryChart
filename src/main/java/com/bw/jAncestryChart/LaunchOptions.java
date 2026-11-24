@@ -7,6 +7,8 @@ import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.Growth;
 import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeMode;
+import com.bw.jAncestryChart.layout.SealStyle;
+import com.bw.jAncestryChart.render.NameEmphasis;
 import com.bw.jAncestryChart.render.TreeRenderer;
 
 import java.nio.file.Path;
@@ -18,8 +20,11 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                             boolean portraits, double spacing, boolean marriages, int compactFrom,
                             LineStyle lineStyle, ChartShape shape, double coupleGap, boolean fillBranches,
                             double thickness, double lineWidth, double marriageLine, boolean boxes, double sway, double irregularity,
-                            double collar, double foliage, double shoots, double shading, double bark,
-                            boolean transparent, Locale language, boolean help) {
+                            double collar, double foliage, double shoots, double shootLength, double rootWidth,
+                            double rootLength, double shading,
+                            double bark,
+                            boolean transparent, NameEmphasis emphasis, SealStyle seal, Locale language,
+                            boolean help) {
 
     /** The command-line help in the user's language. */
     public static String usage() {
@@ -52,9 +57,14 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         double collar = Growth.DEFAULT_COLLAR;
         double foliage = Growth.DEFAULT_FOLIAGE;
         double shoots = Growth.DEFAULT_SHOOTS;
+        double shootLength = Growth.DEFAULT_SHOOT_LENGTH;
+        double rootWidth = Growth.DEFAULT_ROOT_WIDTH;
+        double rootLength = Growth.DEFAULT_ROOT_LENGTH;
         double shading = TreeRenderer.Options.DEFAULT_SHADING;
         double bark = TreeRenderer.Options.DEFAULT_BARK;
         boolean transparent = false;
+        NameEmphasis emphasis = NameEmphasis.SURNAME;
+        SealStyle seal = SealStyle.TWO_LINES;
         Locale language = null;
         boolean help = false;
 
@@ -78,12 +88,17 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                 case "--marriage-line" -> marriageLine = number(value(args, ++i, a), a, 0.5, 8);
                 case "--no-boxes" -> boxes = false;
                 case "--transparent" -> transparent = true;
+                case "--emphasis" -> emphasis = NameEmphasis.parse(value(args, ++i, a));
+                case "--seal" -> seal = SealStyle.parse(value(args, ++i, a));
                 case "--lang" -> language = I18n.parseLanguage(value(args, ++i, a));
                 case "--sway" -> sway = number(value(args, ++i, a), a, 0, 1);
                 case "--irregularity" -> irregularity = number(value(args, ++i, a), a, 0, 1);
                 case "--collar" -> collar = number(value(args, ++i, a), a, 0, 1);
                 case "--foliage" -> foliage = number(value(args, ++i, a), a, 0, 1);
                 case "--shoots" -> shoots = number(value(args, ++i, a), a, 0, 1);
+                case "--shoot-length" -> shootLength = number(value(args, ++i, a), a, 0, 1);
+                case "--root-width" -> rootWidth = number(value(args, ++i, a), a, 0, 1);
+                case "--root-length" -> rootLength = number(value(args, ++i, a), a, 0, 1);
                 case "--shading" -> shading = number(value(args, ++i, a), a, 0, 1);
                 case "--bark" -> bark = number(value(args, ++i, a), a, 0, 1);
                 case "--thickness" -> thickness = number(value(args, ++i, a), a, 0.25, 4);
@@ -108,7 +123,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         }
         return new LaunchOptions(file, root, mode, generations, export, scale, width, height, portraits, spacing, marriages,
                 compactFrom, lineStyle, shape, coupleGap, fillBranches, thickness, lineWidth, marriageLine, boxes, sway,
-                irregularity, collar, foliage, shoots, shading, bark, transparent, language, help);
+                irregularity, collar, foliage, shoots, shootLength, rootWidth, rootLength, shading, bark, transparent, emphasis, seal, language, help);
     }
 
     private static String value(String[] args, int index, String option) {

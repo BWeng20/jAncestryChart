@@ -23,6 +23,28 @@ class LayoutTest {
     private static final GenerationLayout.Settings SETTINGS = GenerationLayout.Settings.defaults();
 
     @Test
+    void theSealStyleSetsTheRoomOfTheSeals() {
+        FamilyTree tree = TestData.families("F1 m=12_MAR_1890: I2 + I3 > I1", "F2 m=3_MAY_1860: I4 + I5 > I2");
+        java.util.Map<SealStyle, Couple> seals = new java.util.EnumMap<>(SealStyle.class);
+        java.util.Map<SealStyle, Double> rowGaps = new java.util.EnumMap<>(SealStyle.class);
+        for (SealStyle style : SealStyle.values()) {
+            TreeLayout layout = layout(tree, "I1", TreeMode.ANCESTORS, 3, SETTINGS.withSeal(style));
+            Couple c = layout.couples().stream().filter(x -> x.family().id().equals("F1")).findFirst()
+                    .orElseThrow();
+            assertEquals(style, c.sealStyle());
+            assertEquals(style.width(c.label()), c.sealWidth(), 1e-9);
+            assertEquals(style.height(c.label()), c.sealShape().getBounds2D().getHeight(), 1e-9);
+            seals.put(style, c);
+            rowGaps.put(style, c.first().y() - layout.root().y());
+        }
+        assertTrue(seals.get(SealStyle.TWO_LINES).label().contains("1890"), "the full date");
+        assertTrue(seals.get(SealStyle.TWO_LINES).sealWidth() < seals.get(SealStyle.ONE_LINE).sealWidth());
+        assertTrue(Math.abs(rowGaps.get(SealStyle.TWO_LINES)) > Math.abs(rowGaps.get(SealStyle.ONE_LINE)),
+                "the taller seals need more room between the rows");
+        assertEquals(SealStyle.TWO_LINES, SETTINGS.seal(), "the date below the rings by default");
+    }
+
+    @Test
     void buildsAncestorTreeWithGenerationLimit() {
         FamilyTree tree = TestData.fullPedigree(5);
         Person root = tree.person("I1").orElseThrow();

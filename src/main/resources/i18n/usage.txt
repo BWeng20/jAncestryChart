@@ -30,11 +30,19 @@ Usage: java -jar jAncestryChart.jar [options] [file.ged]
                         0.5..8 (default 1.6)
   --no-fill             trunk lines: draw only the outlines of the branches
   --no-boxes            draw only the tree, without the boxes of the people
+  --emphasis <part>     which part of the names is shown large:
+                        surname (default) or given
+  --seal <style>        how the marriage seals show the date: two-lines
+                        (below the rings, default) or one-line (beside them)
   --sway <0..1>         trunk lines: irregular sideways wave of the branches (0.5)
   --irregularity <0..1> trunk lines: irregular thickness of the branches (0.4)
   --collar <0..1>       trunk lines: swelling where thin boughs leave (0.5)
   --foliage <0..1>      trunk lines: twigs and leaves where the tree ends (0.6)
-  --shoots <0..1>       trunk lines: shoots with leaves in free space (0.5)
+  --shoots <0..1>       trunk lines: how many shoots grow into free space (0.5)
+  --shoot-length <0..1> trunk lines: how long the shoots may grow (0.5)
+  --root-width <0..1>   trunk lines: how far the roots below the start
+                        person spread (0.5)
+  --root-length <0..1>  trunk lines: how deep the roots go (0.5; 0: none)
   --shading <0..1>      trunk lines: how round the wood is shaded (0.6)
   --bark <0..1>         trunk lines: how strongly bark shows (0.35)
   --thickness <0.25..4> trunk lines: factor for the width of the

@@ -37,6 +37,11 @@ public final class BranchNode {
     double underhang;
     /** How far the box is turned around its centre (radians, clockwise on the screen; 0: upright). */
     double angle;
+    /**
+     * How strongly the box is bent around the centre of a fan chart: 1 / the distance of its centre from there
+     * (0: straight). Only the wide boxes on the rings of a fan are bent ({@link Bend}).
+     */
+    double bend;
     boolean narrow;
     /** Layout scratch: position of this subtree's anchor relative to the anchor of {@link #inner}. */
     double offset;
@@ -116,7 +121,12 @@ public final class BranchNode {
     public Rectangle2D collisionBounds() {
         Rectangle2D upright = new Rectangle2D.Double(x - width / 2, y - height / 2 - overhang, width,
                 height + overhang + underhang);
-        return angle == 0 ? upright : turned(upright).getBounds2D();
+        return angle == 0 && bend == 0 ? upright : outline().getBounds2D();
+    }
+
+    /** How strongly the box is bent (1 / radius; 0: straight), see {@link Bend}. */
+    public double bend() {
+        return bend;
     }
 
     /**
@@ -134,24 +144,41 @@ public final class BranchNode {
         return t;
     }
 
-    /** The box plus the portrait sticking out of it, turned as the box is. */
+    /** A point given relative to the upright, straight box's centre, in the chart (bent and turned as the box). */
+    public Point2D.Double toChart(double lx, double ly) {
+        Point2D.Double p = Bend.point(lx, ly, bend);
+        toChart().transform(p, p);
+        return p;
+    }
+
+    /** A shape given relative to the upright, straight box's centre, in the chart (bent and turned as the box). */
+    public Shape toChart(Shape local) {
+        return toChart().createTransformedShape(Bend.shape(local, bend));
+    }
+
+    /** The box plus the portrait sticking out of it, turned (and bent) as the box is. */
     public Shape outline() {
         Rectangle2D upright = new Rectangle2D.Double(x - width / 2, y - height / 2 - overhang, width,
                 height + overhang + underhang);
+        if (bend != 0) {
+            return toChart(new Rectangle2D.Double(-width / 2, -height / 2 - overhang, width,
+                    height + overhang + underhang));
+        }
         return angle == 0 ? upright : turned(upright);
     }
 
     /** {@code true} if the point lies on the box or its portrait; for hit tests. */
     public boolean contains(double px, double py) {
-        if (angle == 0) {
+        if (angle == 0 && bend == 0) {
             return collisionBounds().contains(px, py);
         }
         double dx = px - x;
         double dy = py - y;
         double cos = Math.cos(angle);
         double sin = Math.sin(angle);
-        double lx = dx * cos + dy * sin;              // turned back
-        double ly = -dx * sin + dy * cos;
+        Point2D.Double local = Bend.unbend(dx * cos + dy * sin, -dx * sin + dy * cos, bend);    // turned back
+        double lx = local.x;
+        double ly = local.y;
         return Math.abs(lx) <= width / 2 && ly >= -height / 2 - overhang && ly <= height / 2 + underhang;
     }
 

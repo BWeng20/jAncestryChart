@@ -30,11 +30,19 @@ Aufruf: java -jar jAncestryChart.jar [Optionen] [datei.ged]
                         0.5..8 (Standard 1.6)
   --no-fill             Stamm-Linien: nur die Umrisse der Äste zeichnen
   --no-boxes            nur den Baum zeichnen, ohne die Kästen der Personen
+  --emphasis <teil>     welcher Teil der Namen groß gezeigt wird:
+                        surname (Nachname, Standard) oder given (Vornamen)
+  --seal <form>         wie die Hochzeitssiegel das Datum zeigen: two-lines
+                        (unter den Ringen, Standard) oder one-line (daneben)
   --sway <0..1>         Stamm-Linien: unregelmäßige seitliche Welle der Äste (0.5)
   --irregularity <0..1> Stamm-Linien: unregelmäßige Dicke der Äste (0.4)
   --collar <0..1>       Stamm-Linien: Verdickung, wo dünne Äste abgehen (0.5)
   --foliage <0..1>      Stamm-Linien: Zweige und Blätter, wo der Baum endet (0.6)
-  --shoots <0..1>       Stamm-Linien: Triebe mit Blättern im freien Raum (0.5)
+  --shoots <0..1>       Stamm-Linien: wie viele Triebe in freien Raum wachsen (0.5)
+  --shoot-length <0..1> Stamm-Linien: wie lang die Triebe werden dürfen (0.5)
+  --root-width <0..1>   Stamm-Linien: wie weit sich die Wurzeln unter der
+                        Startperson ausbreiten (0.5)
+  --root-length <0..1>  Stamm-Linien: wie tief die Wurzeln reichen (0.5; 0: keine)
   --shading <0..1>      Stamm-Linien: wie rund das Holz schattiert wird (0.6)
   --bark <0..1>         Stamm-Linien: wie stark die Rinde zu sehen ist (0.35)
   --thickness <0.25..4> Stamm-Linien: Faktor für die Breite der

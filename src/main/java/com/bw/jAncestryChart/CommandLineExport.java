@@ -47,7 +47,8 @@ final class CommandLineExport {
                     options.marriages(), options.spacing(), options.compactFrom(), options.lineStyle(),
                     options.coupleGap(), options.thickness(), options.lineWidth(),
                     new Growth(options.sway(), options.irregularity(), options.collar(), options.foliage(),
-                options.shoots()), options.shape());
+                options.shoots(), options.shootLength(),
+                options.rootWidth(), options.rootLength()), options.shape(), options.seal());
             TreeLayout layout = new GenerationLayout(settings).layout(nodes, options.mode());
             double scale = TreeExporter.scaleFor(layout, options.width(), options.height(), options.scale());
             if (scale > TreeRenderer.maxScale(layout)) {
@@ -59,7 +60,8 @@ final class CommandLineExport {
             }
             BufferedImage image = TreeExporter.writePng(layout, new PortraitCache(), scale,
                     new TreeRenderer.Options(options.portraits(), options.fillBranches(), options.boxes(),
-                            options.shading(), options.bark(), options.marriageLine(), options.transparent()),
+                            options.shading(), options.bark(), options.marriageLine(), options.transparent(),
+                            options.emphasis()),
                     options.export());
             System.out.println(tr("cli.wrote", options.export(), image.getWidth(), image.getHeight(), layout.title(),
                     layout.personCount(), layout.maxGeneration() + 1));

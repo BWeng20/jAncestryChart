@@ -1,5 +1,8 @@
 package com.bw.jAncestryChart.render;
 
+import com.bw.jAncestryChart.layout.Bend;
+import com.bw.jAncestryChart.layout.Fonts;
+import com.bw.jAncestryChart.layout.SealStyle;
 import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.Couple;
 import com.bw.jAncestryChart.layout.LabelGeometry;
@@ -19,10 +22,12 @@ import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -45,9 +50,11 @@ public final class TreeRenderer {
      * @param bark         trunk lines with filling: how strongly lines of bark show on the wood (0 to 1)
      * @param marriageLine width in pixels of the lines between partners standing apart (and of the bracket
      *                     to a partner further out), from {@value #MIN_MARRIAGE_LINE} to {@value #MAX_MARRIAGE_LINE}
+     * @param transparent  rendered images get no background
+     * @param emphasis     which part of the names is shown large and bold
      */
     public record Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
-                          double marriageLine, boolean transparent) {
+                          double marriageLine, boolean transparent, NameEmphasis emphasis) {
 
         public static final double DEFAULT_SHADING = 0.6;
         public static final double DEFAULT_BARK = 0.35;
@@ -60,6 +67,13 @@ public final class TreeRenderer {
             bark = Double.isNaN(bark) ? DEFAULT_BARK : Math.max(0, Math.min(1, bark));
             marriageLine = Double.isNaN(marriageLine) ? DEFAULT_MARRIAGE_LINE
                     : Math.max(MIN_MARRIAGE_LINE, Math.min(MAX_MARRIAGE_LINE, marriageLine));
+            emphasis = emphasis == null ? NameEmphasis.SURNAME : emphasis;
+        }
+
+        /** With the surnames emphasised. */
+        public Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
+                       double marriageLine, boolean transparent) {
+            this(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, NameEmphasis.SURNAME);
         }
 
         /** On the usual background. */
@@ -78,11 +92,12 @@ public final class TreeRenderer {
         }
 
         public Options withSurface(double shadingValue, double barkValue) {
-            return new Options(portraits, fillBranches, boxes, shadingValue, barkValue, marriageLine, transparent);
+            return new Options(portraits, fillBranches, boxes, shadingValue, barkValue, marriageLine, transparent,
+                    emphasis);
         }
 
         public Options withMarriageLine(double value) {
-            return new Options(portraits, fillBranches, boxes, shading, bark, value, transparent);
+            return new Options(portraits, fillBranches, boxes, shading, bark, value, transparent, emphasis);
         }
 
         /**
@@ -90,7 +105,11 @@ public final class TreeRenderer {
          * one's own); the window always shows the background.
          */
         public Options withTransparentBackground(boolean value) {
-            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, value);
+            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, value, emphasis);
+        }
+
+        public Options withNameEmphasis(NameEmphasis value) {
+            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, value);
         }
     }
 
@@ -107,6 +126,8 @@ public final class TreeRenderer {
     private static final double LEAF_MIN_LENGTH = 6;
     /** Strips across a limb for its shading. */
     private static final int SHADING_BANDS = 7;
+    /** Steps between lying and upright limbs for their shading. */
+    private static final int SHADING_STEPS = 16;
     /** Bark only on limbs at least this wide (half-width, in chart units). */
     private static final double BARK_MIN_HALF = 3;
     private static final Color LABEL_TOP = new Color(0xFFFDF7);
@@ -120,13 +141,15 @@ public final class TreeRenderer {
     private static final Color GOLD_DARK = new Color(0x8C6418);
     private static final Color SEAL_TOP = new Color(0xFFF7DE);
     private static final Color SEAL_BOTTOM = new Color(0xF0DA9C);
+    /** How round the corners of a two-line seal are (a one-line seal has round ends). */
+    private static final double TWO_LINE_SEAL_ARC = 22;
     private static final Color INK = new Color(0x2F2A22);
     private static final Color MUTED = new Color(0x75695A);
     private static final Color BUD = new Color(0x66963F);
     private static final Color SHADOW = new Color(40, 30, 10, 45);
 
     private final PortraitCache portraits;
-    private final Fonts fonts = new Fonts();
+    private final Fonts fonts = Fonts.get();
 
     public TreeRenderer(PortraitCache portraits) {
         this.portraits = portraits;
@@ -163,7 +186,7 @@ public final class TreeRenderer {
             paintCoupleConnector(g, c, (float) options.marriageLine());
         }
         for (BranchNode n : layout.nodes()) {
-            paintLabel(g, n, n == highlighted, options.portraits());
+            paintLabel(g, n, n == highlighted, options.portraits(), options.emphasis());
         }
         for (Couple c : layout.couples()) {
             if (c.hasSeal()) {
@@ -188,31 +211,22 @@ public final class TreeRenderer {
         for (Limb limb : layout.limbs()) {
             (limb.inFront() ? front : back).add(limb);
         }
-        // the wood first, then the twigs of the crowns in front of it (where a crown reaches over a bough,
-        // its twigs show like its leaves), then the leaves
-        paintWood(g, back, options, null);
-        // big branches in front are not painted inside the wood they grow from: they end along its edge
-        paintWood(g, front, options, layout.woodInside());
-        paintLeaves(g, layout.leaves(), fill);
-    }
-
-    /**
-     * Outlines, filling, shading and bark of a group of limbs, which together show as one shape; nothing is
-     * painted within {@code inside} (may be {@code null}).
-     */
-    private static void paintWood(Graphics2D g, List<Limb> limbs, Options options, java.awt.geom.Area inside) {
-        Shape clip = g.getClip();
-        if (inside != null && !inside.isEmpty()) {
-            java.awt.geom.Area visible = new java.awt.geom.Area(clip != null ? clip
-                    : new java.awt.geom.Rectangle2D.Double(-1e7, -1e7, 2e7, 2e7));
-            visible.subtract(inside);
-            g.setClip(visible);
+        // the leaves whose twigs pass behind other wood first (the wood hides them, as it hides their twigs),
+        // then the wood, then the twigs of the crowns in front of it (where a crown reaches over a bough, its
+        // twigs show like its leaves), then the other leaves
+        List<Leaf> behind = new ArrayList<>();
+        List<Leaf> inFront = new ArrayList<>();
+        for (Leaf leaf : layout.leaves()) {
+            (leaf.behind() ? behind : inFront).add(leaf);
         }
-        paintWoodLayers(g, limbs, options);
-        g.setClip(clip);
+        paintLeaves(g, behind, fill);
+        paintWood(g, back, options);
+        paintWood(g, front, options);
+        paintLeaves(g, inFront, fill);
     }
 
-    private static void paintWoodLayers(Graphics2D g, List<Limb> limbs, Options options) {
+    /** Outlines, filling, shading and bark of a group of limbs, which together show as one shape. */
+    private static void paintWood(Graphics2D g, List<Limb> limbs, Options options) {
         boolean fill = options.fillBranches();
         g.setStroke(new BasicStroke(fill ? 1.4f : 2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.setColor(BARK);
@@ -270,30 +284,44 @@ public final class TreeRenderer {
     }
 
     /**
-     * Shades the wood round, lit from the left: every limb in strips from light (left) to dark (right).
-     * Thin limbs are painted first, so where a bough leaves a thicker one it seems to grow from behind it;
-     * limbs thinner than about a pixel are left out.
+     * Shades the wood round, lit from the left: every upright limb in strips from light (left) to dark (right).
+     * Light from the left falls along a lying limb: it is lit in its middle and darker at both edges, and a
+     * slanting limb lies in between, so the shading changes smoothly where one limb goes on from another at a
+     * different slant. Thin limbs are painted first, so where a bough leaves a thicker one it seems to grow from
+     * behind it; limbs thinner than about a pixel are left out.
      */
     private static void paintShading(Graphics2D g, List<Limb> limbs, double amount, double scale) {
         List<Limb> thinFirst = new ArrayList<>(limbs);
         thinFirst.sort(java.util.Comparator.comparingDouble(Limb::maxHalfWidth));
-        Color[] colours = new Color[SHADING_BANDS];
-        for (int k = 0; k < SHADING_BANDS; k++) {
-            double centre = -1 + (2.0 * k + 1) / SHADING_BANDS;          // -1 left edge, 1 right edge
-            double light = -Math.sin(centre * Math.PI / 2);                // 1 lit, -1 in shadow
-            colours[k] = light >= 0 ? mix(WOOD, WOOD_LIGHT, light * amount)
-                    : mix(WOOD, WOOD_DARK, -light * amount);
-        }
+        Color[][] colours = new Color[SHADING_STEPS + 1][];
         for (Limb limb : thinFirst) {
             if (limb.maxHalfWidth() * scale < 1.2) {
                 continue;
             }
+            int step = (int) Math.round(limb.upright() * SHADING_STEPS);
+            if (colours[step] == null) {
+                colours[step] = shades((double) step / SHADING_STEPS, amount);
+            }
             Path2D[] bands = limb.bands(SHADING_BANDS);
             for (int k = 0; k < SHADING_BANDS; k++) {
-                g.setColor(colours[k]);
+                g.setColor(colours[step][k]);
                 g.fill(bands[k]);
             }
         }
+    }
+
+    /** The colours of the strips across a limb that stands {@code upright} (see {@link Limb#upright()}). */
+    private static Color[] shades(double upright, double amount) {
+        Color[] colours = new Color[SHADING_BANDS];
+        for (int k = 0; k < SHADING_BANDS; k++) {
+            double centre = -1 + (2.0 * k + 1) / SHADING_BANDS;          // -1 left edge, 1 right edge
+            double sideways = -Math.sin(centre * Math.PI / 2);             // upright: lit left, in shadow right
+            double along = 1.1 * Math.cos(centre * Math.PI / 2) - 0.6;    // lying: lit in the middle
+            double light = upright * sideways + (1 - upright) * along;    // 1 lit, -1 in shadow
+            colours[k] = light >= 0 ? mix(WOOD, WOOD_LIGHT, light * amount)
+                    : mix(WOOD, WOOD_DARK, -light * amount);
+        }
+        return colours;
     }
 
     /** Thin dashed lines of bark along the thicker limbs. */
@@ -374,7 +402,8 @@ public final class TreeRenderer {
 
     // ------------------------------------------------------------------ boxes
 
-    private void paintLabel(Graphics2D g, BranchNode node, boolean highlighted, boolean showPortraits) {
+    private void paintLabel(Graphics2D g, BranchNode node, boolean highlighted, boolean showPortraits,
+                            NameEmphasis emphasis) {
         Person person = node.person();
         Graphics2D g2 = (Graphics2D) g.create();
         try {
@@ -385,12 +414,14 @@ public final class TreeRenderer {
             double w = node.width() / scale;
             double h = node.height() / scale;
             double top = -h / 2;
-            RoundRectangle2D box = new RoundRectangle2D.Double(-w / 2, top, w, h, 22, 22);
+            // a wide box on a ring of a fan chart is bent along it (in the box's own, scaled units)
+            double bend = node.bend() * scale;
+            Shape box = Bend.shape(new RoundRectangle2D.Double(-w / 2, top, w, h, 22, 22), bend);
             Color accent = colorFor(person.sex());
             boolean root = node.isRoot();
 
             g2.setColor(SHADOW);
-            g2.fill(new RoundRectangle2D.Double(-w / 2 + 1.5, top + 3, w, h, 22, 22));
+            g2.fill(Bend.shape(new RoundRectangle2D.Double(-w / 2 + 1.5, top + 3, w, h, 22, 22), bend));
             g2.setPaint(new GradientPaint(0, (float) top, root ? ROOT_TOP : LABEL_TOP, 0, (float) (top + h),
                     root ? ROOT_BOTTOM : LABEL_BOTTOM));
             g2.fill(box);
@@ -407,7 +438,7 @@ public final class TreeRenderer {
             Color frame = root ? GOLD : accent;
             if (node.isNarrow()) {
                 // on the left half of a fan the text would stand on its head: there it reads downwards
-                paintNarrowContent(g2, person, w, top, slot, frame, node.angle() < 0);
+                paintNarrowContent(g2, person, w, top, slot, frame, node.angle() < 0, emphasis);
                 if (node.isTruncated()) {
                     paintBud(g2, top - (slot ? LabelGeometry.PORTRAIT_OUT : 0));
                 }
@@ -421,15 +452,23 @@ public final class TreeRenderer {
                 double px = -w / 2 + LabelGeometry.PORTRAIT_INSET;
                 double py = top - LabelGeometry.PORTRAIT_OUT;
                 paintPortrait(g2, person, new Ellipse2D.Double(px, py, LabelGeometry.PORTRAIT_WIDTH,
-                        LabelGeometry.PORTRAIT_HEIGHT), frame);
+                        LabelGeometry.PORTRAIT_HEIGHT), frame, bend);
                 textX = px + LabelGeometry.PORTRAIT_WIDTH + 9;
                 textMax = w / 2 - 9 - textX;
                 centered = false;
             }
-            text(g2, person.givenNames(), fonts.given, MUTED, textX, top + 18, textMax, centered);
-            text(g2, person.surname().isEmpty() && person.givenNames().isEmpty() ? person.fullName() : person.surname(),
-                    fonts.surname, INK, textX, top + 35, textMax, centered);
-            text(g2, person.lifeSpan(), fonts.years, MUTED, textX, top + 50, textMax, centered);
+            if (emphasis == NameEmphasis.GIVEN && !person.givenNames().isBlank()) {
+                // the given names large on top (made smaller where they are long), the surname small below
+                String given = person.givenNames();
+                text(g2, given, shrunk(g2, fonts.surname, given, textMax, 12f), INK, textX, top + 23, textMax,
+                        centered, bend);
+                text(g2, person.surname(), fonts.given, MUTED, textX, top + 37, textMax, centered, bend);
+            } else {
+                text(g2, person.givenNames(), fonts.given, MUTED, textX, top + 18, textMax, centered, bend);
+                text(g2, person.surname().isEmpty() && person.givenNames().isEmpty() ? person.fullName()
+                        : person.surname(), fonts.surname, INK, textX, top + 35, textMax, centered, bend);
+            }
+            text(g2, person.lifeSpan(), fonts.years, MUTED, textX, top + 50, textMax, centered, bend);
 
             if (node.isTruncated()) {
                 double out = slot ? LabelGeometry.PORTRAIT_OUT : 0;
@@ -442,12 +481,13 @@ public final class TreeRenderer {
 
     /**
      * Content of a narrow upright box: the portrait on top (sticking out above), then the given names in
-     * up to two lines, the surname (shrunk to fit) and the years, all centred.
+     * up to two lines, the surname (shrunk to fit) and the years, all centred. With the given names emphasised,
+     * they are the large ones (each line shrunk to fit) and the surname is small.
      *
      * @param downwards the text reads from top to bottom (otherwise from bottom to top)
      */
     private void paintNarrowContent(Graphics2D g, Person person, double w, double top, boolean slot, Color frame,
-                                    boolean downwards) {
+                                    boolean downwards, NameEmphasis emphasis) {
         double textTop = top;
         if (slot) {
             paintPortrait(g, person, new Ellipse2D.Double(-LabelGeometry.PORTRAIT_WIDTH / 2,
@@ -457,7 +497,9 @@ public final class TreeRenderer {
         }
         // the text is rotated by 90 degrees (reads bottom to top); each line becomes a column
         double max = LabelGeometry.NARROW_TEXT - 14;
-        List<String> given = wrap(g, person.givenNames(), fonts.given, max, 2);
+        boolean givenLarge = emphasis == NameEmphasis.GIVEN && !person.givenNames().isBlank();
+        Font large = fonts.surname.deriveFont(14f);
+        List<String> given = wrap(g, person.givenNames(), givenLarge ? large : fonts.given, max, 2);
         String surname = person.surname().isEmpty() && person.givenNames().isEmpty()
                 ? person.fullName() : person.surname();
         double step = 16;
@@ -468,11 +510,18 @@ public final class TreeRenderer {
         double x = way * (-step * (columns - 1) / 2 + 4.5);
         double middle = textTop + LabelGeometry.NARROW_TEXT / 2;
         for (String line : given) {
-            rotatedText(g, line, fonts.given, MUTED, x, middle, max, downwards);
+            if (givenLarge) {
+                rotatedText(g, line, shrunk(g, large, line, max, 10.5f), INK, x, middle, max, downwards);
+            } else {
+                rotatedText(g, line, fonts.given, MUTED, x, middle, max, downwards);
+            }
             x += way * step;
         }
-        rotatedText(g, surname, shrunk(g, fonts.surname.deriveFont(14f), surname, max, 10.5f), INK, x, middle, max,
-                downwards);
+        if (givenLarge) {
+            rotatedText(g, surname, fonts.given, MUTED, x, middle, max, downwards);
+        } else {
+            rotatedText(g, surname, shrunk(g, large, surname, max, 10.5f), INK, x, middle, max, downwards);
+        }
         x += way * step;
         rotatedText(g, person.lifeSpan(), fonts.years, MUTED, x, middle, max, downwards);
     }
@@ -520,6 +569,24 @@ public final class TreeRenderer {
             f = f.deriveFont(f.getSize2D() - 0.5f);
         }
         return f;
+    }
+
+    /**
+     * The portrait of a box bent by {@code bend} ({@link Bend}): the oval itself is not bent, it stands where its
+     * centre is moved to, turned as the box is there.
+     */
+    private void paintPortrait(Graphics2D g, Person person, Ellipse2D oval, Color accent, double bend) {
+        if (bend == 0) {
+            paintPortrait(g, person, oval, accent);
+            return;
+        }
+        AffineTransform saved = g.getTransform();
+        Point2D.Double p = Bend.point(oval.getCenterX(), oval.getCenterY(), bend);
+        g.translate(p.x, p.y);
+        g.rotate(Bend.angle(oval.getCenterX(), bend));
+        g.translate(-oval.getCenterX(), -oval.getCenterY());
+        paintPortrait(g, person, oval, accent);
+        g.setTransform(saved);
     }
 
     /** The portrait in an oval cameo frame (cut to fill the oval, biased towards the face at the top). */
@@ -589,11 +656,11 @@ public final class TreeRenderer {
             return;
         }
         if (c.line() != null) {
-            if (!c.glued()) {
-                g.setColor(c.hasSeal() ? GOLD : LINK);
-                g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.draw(c.line());        // in a fan chart it follows the ring
-            }
+            // in a fan chart it follows the ring; partners too close for the seal between them may still stand
+            // apart there (their seal at their inner corners): the line joins them as it does in the rows
+            g.setColor(c.hasSeal() ? GOLD : LINK);
+            g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(c.line());
             return;
         }
         double from = c.first().x() + c.first().width() / 2;
@@ -610,42 +677,57 @@ public final class TreeRenderer {
     private void paintMarriageSeal(Graphics2D g, Couple couple) {
         Family family = couple.family();
         String label = couple.label();
-        Font font = fonts.forText(fonts.seal, label.isEmpty() ? "0" : label);
-        double textWidth = label.isEmpty() ? 0 : font.getStringBounds(label, g.getFontRenderContext()).getWidth();
-        double h = LabelGeometry.BADGE_HEIGHT;
-        double w = textWidth > 0 ? 27 + textWidth + 8 : 26;
+        boolean twoLines = couple.sealStyle() == SealStyle.TWO_LINES && !label.isEmpty();
+        double h = couple.sealHeight();
+        boolean divorced = family.isDivorced();
+        double w = couple.sealStyle().width(label, divorced);
+        double extra = divorced ? SealStyle.DIVORCE_EXTRA : 0;    // the rings stand apart
+        double bend = couple.bend();
         AffineTransform saved = g.getTransform();
-        g.rotate(couple.angle(), couple.x(), couple.y());     // in a fan chart the seal turns with its ring
-        double x = couple.x();
-        double y = couple.y() - h / 2;
-        RoundRectangle2D pill = new RoundRectangle2D.Double(x - w / 2, y, w, h, h, h);
+        // in the seal's own frame (its centre at 0, 0); in a fan chart it turns with its ring and is bent along it
+        g.translate(couple.x(), couple.y());
+        g.rotate(couple.angle());
+        double y = -h / 2;
+        double arc = Math.min(h, TWO_LINE_SEAL_ARC);
+        Shape pill = Bend.shape(new RoundRectangle2D.Double(-w / 2, y, w, h, arc, arc), bend);
         g.setColor(new Color(40, 30, 10, 50));
-        g.fill(new RoundRectangle2D.Double(x - w / 2 + 1, y + 1.5, w, h, h, h));
+        g.fill(Bend.shape(new RoundRectangle2D.Double(-w / 2 + 1, y + 1.5, w, h, arc, arc), bend));
         g.setPaint(new GradientPaint(0, (float) y, SEAL_TOP, 0, (float) (y + h), SEAL_BOTTOM));
         g.fill(pill);
         g.setColor(GOLD);
         g.setStroke(new BasicStroke(1.2f));
         g.draw(pill);
-        double cy = y + h / 2;
-        paintRings(g, textWidth > 0 ? x - w / 2 + 13 : x, cy, 4.2, family.isDivorced(), GOLD_DARK);
-        if (textWidth > 0) {
-            g.setFont(font);
-            g.setColor(INK);
-            g.drawString(label, (float) (x - w / 2 + 23), (float) (cy + 3.6));
+        // one line: the rings at the left, the text beside them; two lines: the rings above the text
+        double ringsX = label.isEmpty() || twoLines ? 0 : -w / 2 + 13 + extra / 2;
+        double ringsY = twoLines ? y + 7.5 : 0;
+        AffineTransform frame = g.getTransform();
+        Point2D.Double rings = Bend.point(ringsX, ringsY, bend);
+        g.translate(rings.x, rings.y);
+        g.rotate(Bend.angle(ringsX, bend));
+        paintRings(g, 0, 0, 4.2, divorced, GOLD_DARK);
+        g.setTransform(frame);
+        if (twoLines) {
+            text(g, label, fonts.sealSmall, INK, 0, y + h - 4.5, Double.POSITIVE_INFINITY, true, bend);
+        } else {
+            text(g, label, fonts.seal, INK, -w / 2 + SealStyle.BEFORE_TEXT + extra, 3.6, Double.POSITIVE_INFINITY,
+                    false, bend);
         }
         g.setTransform(saved);
     }
 
-    /** Two interlocking wedding rings (drawn apart and crossed out for a divorce). */
+    /**
+     * Two interlocking wedding rings; for a divorce they stand apart with an upright bar between them ("O | O"),
+     * {@link SealStyle#DIVORCE_EXTRA} wider.
+     */
     private static void paintRings(Graphics2D g, double cx, double cy, double r, boolean divorced, Color color) {
-        double offset = divorced ? r * 1.15 : r * 0.62;
+        double offset = r * 0.62 + (divorced ? SealStyle.DIVORCE_EXTRA / 2 : 0);
         g.setColor(color);
         g.setStroke(new BasicStroke((float) (r * 0.34)));
         g.draw(new Ellipse2D.Double(cx - offset - r, cy - r, 2 * r, 2 * r));
         g.draw(new Ellipse2D.Double(cx + offset - r, cy - r, 2 * r, 2 * r));
         if (divorced) {
             g.setStroke(new BasicStroke((float) (r * 0.3), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(new Line2D.Double(cx - r * 0.45, cy + r * 1.2, cx + r * 0.45, cy - r * 1.2));
+            g.draw(new Line2D.Double(cx, cy - r * 1.15, cx, cy + r * 1.15));
         }
     }
 
@@ -658,6 +740,15 @@ public final class TreeRenderer {
 
     private void text(Graphics2D g, String s, Font font, Color color, double x, double baseline, double maxWidth,
                       boolean centered) {
+        text(g, s, font, color, x, baseline, maxWidth, centered, 0);
+    }
+
+    /**
+     * A line of text, cut short with an ellipsis if it is too wide. In a box bent by {@code bend} ({@link Bend})
+     * the line follows the bend: every letter stands upright on the bent baseline, turned as the box is there.
+     */
+    private void text(Graphics2D g, String s, Font font, Color color, double x, double baseline, double maxWidth,
+                      boolean centered, double bend) {
         if (s == null || s.isBlank()) {
             return;
         }
@@ -673,7 +764,20 @@ public final class TreeRenderer {
         }
         g.setFont(f);
         g.setColor(color);
-        g.drawString(t, (float) (centered ? x - width / 2 : x), (float) baseline);
+        double start = centered ? x - width / 2 : x;
+        if (bend == 0) {
+            g.drawString(t, (float) start, (float) baseline);
+            return;
+        }
+        GlyphVector glyphs = f.createGlyphVector(g.getFontRenderContext(), t);
+        for (int i = 0; i < glyphs.getNumGlyphs(); i++) {
+            double middle = glyphs.getGlyphLogicalBounds(i).getBounds2D().getCenterX();
+            Point2D.Double p = Bend.point(start + middle, baseline, bend);
+            AffineTransform at = AffineTransform.getTranslateInstance(p.x, p.y);
+            at.rotate(Bend.angle(start + middle, bend));
+            at.translate(-middle, 0);
+            g.fill(at.createTransformedShape(glyphs.getGlyphOutline(i)));
+        }
     }
 
     private static String initials(Person p) {

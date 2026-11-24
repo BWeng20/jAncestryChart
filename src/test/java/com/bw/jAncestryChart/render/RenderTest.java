@@ -180,6 +180,28 @@ class RenderTest {
     }
 
     @Test
+    void eitherTheSurnamesOrTheGivenNamesAreShownLarge() {
+        for (int compactFrom : new int[] {1, 4}) {          // narrow and wide boxes
+            BranchNode root = new TreeBuilder().build(TestData.fullPedigree(2).person("I1").orElseThrow(),
+                    TreeMode.ANCESTORS, 2);
+            TreeLayout layout = new GenerationLayout(GenerationLayout.Settings.defaults()
+                    .withCompactFrom(compactFrom)).layout(root, TreeMode.ANCESTORS);
+            TreeRenderer renderer = new TreeRenderer(new PortraitCache());
+            TreeRenderer.Options surname = new TreeRenderer.Options(true, true, true, 0, 0);
+            BufferedImage a = renderer.renderImage(layout, 1, surname);
+            BufferedImage b = renderer.renderImage(layout, 1, surname.withNameEmphasis(NameEmphasis.GIVEN));
+            assertEquals(NameEmphasis.SURNAME, surname.emphasis(), "the surnames by default");
+            int differing = 0;
+            for (int y = 0; y < a.getHeight(); y++) {
+                for (int x = 0; x < a.getWidth(); x++) {
+                    differing += a.getRGB(x, y) != b.getRGB(x, y) ? 1 : 0;
+                }
+            }
+            assertTrue(differing > 200, "the names are drawn differently (compact from " + compactFrom + ")");
+        }
+    }
+
+    @Test
     void shadingAndBarkChangeTheWood() {
         BranchNode root = new TreeBuilder().build(TestData.fullPedigree(3).person("I1").orElseThrow(),
                 TreeMode.ANCESTORS, 3);
@@ -213,6 +235,85 @@ class RenderTest {
         assertTrue(wide - narrow >= 0.8 * 5 * visible, narrow + " -> " + wide + " for " + visible + " px of line");
         assertEquals(TreeRenderer.Options.MAX_MARRIAGE_LINE, thin.withMarriageLine(99).marriageLine());
         assertEquals(TreeRenderer.Options.DEFAULT_MARRIAGE_LINE, TreeRenderer.Options.defaults().marriageLine());
+    }
+
+    @Test
+    void inAFanTheMarriageLineJoinsPartnersStandingApart() {
+        // the father's line ends with his parents, the mother's goes on: on the rings partners stand apart
+        java.util.List<String> families = new java.util.ArrayList<>(java.util.List.of("F1: I2 + I3 > I1",
+                "F2: I4 + I5 > I2"));
+        for (int i = 3; i < 32; i++) {
+            // with full marriage dates: wide seals, which need much room between partners
+            families.add("F" + i + " m=12_MAR_" + (1900 - 25 * Integer.numberOfTrailingZeros(Integer.highestOneBit(i)))
+                    + ": I" + 2 * i + " + I" + (2 * i + 1) + " > I" + i);
+        }
+        BranchNode root = new TreeBuilder().build(TestData.families(families.toArray(String[]::new))
+                .person("I1").orElseThrow(), TreeMode.ANCESTORS, 5);
+        // one-line seals: wide with a full date
+        TreeLayout layout = new GenerationLayout(GenerationLayout.Settings.defaults().withLineStyle(LineStyle.TRUNK)
+                .withShape(com.bw.jAncestryChart.layout.ChartShape.FAN)
+                .withSeal(com.bw.jAncestryChart.layout.SealStyle.ONE_LINE)).layout(root, TreeMode.ANCESTORS);
+        double scale = 2;
+        BufferedImage image = new TreeRenderer(new PortraitCache()).renderImage(layout, scale,
+                new TreeRenderer.Options(true, true, true, 0, 0));
+        java.awt.geom.Rectangle2D bounds = layout.bounds();
+        int checked = 0;
+        for (com.bw.jAncestryChart.layout.Couple c : layout.couples()) {
+            if (c.line() == null || !c.glued()) {
+                continue;
+            }
+            // partners too close for the seal between them, yet apart on their ring: at a point of the line
+            // clear of the seal and the boxes the line shows
+            for (java.awt.geom.Point2D p : alongLine(c.line())) {
+                java.awt.geom.Rectangle2D around = new java.awt.geom.Rectangle2D.Double(p.getX() - 3, p.getY() - 3,
+                        6, 6);
+                if (c.sealShape().intersects(around) || c.first().outline().intersects(around)
+                        || c.second().outline().intersects(around)) {
+                    continue;
+                }
+                int x = (int) Math.round((p.getX() - bounds.getX()) * scale);
+                int y = (int) Math.round((p.getY() - bounds.getY()) * scale);
+                assertTrue(near(image, x, y, 0xB7862C), "the line between " + c.first() + " and " + c.second());
+                checked++;
+                break;
+            }
+        }
+        assertTrue(checked > 0, "partners standing a little apart on a ring");
+    }
+
+    /** Points along a line, a pixel apart. */
+    private static java.util.List<java.awt.geom.Point2D> alongLine(java.awt.Shape line) {
+        java.util.List<java.awt.geom.Point2D> points = new java.util.ArrayList<>();
+        double[] p = new double[6];
+        double lastX = Double.NaN;
+        double lastY = Double.NaN;
+        for (java.awt.geom.PathIterator it = line.getPathIterator(null, 0.5); !it.isDone(); it.next()) {
+            if (it.currentSegment(p) == java.awt.geom.PathIterator.SEG_LINETO) {
+                int parts = Math.max(1, (int) Math.ceil(Math.hypot(p[0] - lastX, p[1] - lastY)));
+                for (int j = 1; j <= parts; j++) {
+                    double t = (double) j / parts;
+                    points.add(new java.awt.geom.Point2D.Double(lastX + t * (p[0] - lastX), lastY + t * (p[1] - lastY)));
+                }
+            }
+            lastX = p[0];
+            lastY = p[1];
+        }
+        return points;
+    }
+
+    /** {@code true} if a pixel close to (x, y) has about this colour. */
+    private static boolean near(BufferedImage image, int x, int y, int rgb) {
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                int c = image.getRGB(x + dx, y + dy);
+                if (Math.abs((c >> 16 & 0xFF) - (rgb >> 16 & 0xFF)) < 25
+                        && Math.abs((c >> 8 & 0xFF) - (rgb >> 8 & 0xFF)) < 25
+                        && Math.abs((c & 0xFF) - (rgb & 0xFF)) < 25) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Pixels of exactly this colour. */

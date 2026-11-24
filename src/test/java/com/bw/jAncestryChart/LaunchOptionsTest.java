@@ -58,6 +58,51 @@ class LaunchOptionsTest {
     }
 
     @Test
+    void parsesTheNumberAndTheLengthOfTheShootsApart() {
+        LaunchOptions o = LaunchOptions.parse(new String[] {"--shoots", "0.8", "--shoot-length", "0.2"});
+        assertEquals(0.8, o.shoots(), 1e-9);
+        assertEquals(0.2, o.shootLength(), 1e-9);
+        assertEquals(com.bw.jAncestryChart.layout.Growth.DEFAULT_SHOOT_LENGTH,
+                LaunchOptions.parse(new String[0]).shootLength(), 1e-9);
+        assertThrows(IllegalArgumentException.class,
+                () -> LaunchOptions.parse(new String[] {"--shoot-length", "2"}));
+    }
+
+    @Test
+    void parsesTheWidthAndTheLengthOfTheRoots() {
+        LaunchOptions o = LaunchOptions.parse(new String[] {"--root-width", "0.9", "--root-length", "0"});
+        assertEquals(0.9, o.rootWidth(), 1e-9);
+        assertEquals(0, o.rootLength(), 1e-9);
+        LaunchOptions defaults = LaunchOptions.parse(new String[0]);
+        assertEquals(com.bw.jAncestryChart.layout.Growth.DEFAULT_ROOT_WIDTH, defaults.rootWidth(), 1e-9);
+        assertEquals(com.bw.jAncestryChart.layout.Growth.DEFAULT_ROOT_LENGTH, defaults.rootLength(), 1e-9);
+        assertThrows(IllegalArgumentException.class,
+                () -> LaunchOptions.parse(new String[] {"--root-length", "-1"}));
+    }
+
+    @Test
+    void parsesSealStyle() {
+        assertEquals(com.bw.jAncestryChart.layout.SealStyle.TWO_LINES,
+                LaunchOptions.parse(new String[0]).seal(), "the date below the rings by default");
+        assertEquals(com.bw.jAncestryChart.layout.SealStyle.ONE_LINE,
+                LaunchOptions.parse(new String[] {"--seal", "one-line"}).seal());
+        assertEquals(com.bw.jAncestryChart.layout.SealStyle.TWO_LINES,
+                LaunchOptions.parse(new String[] {"--seal", "two"}).seal());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--seal", "x"}));
+    }
+
+    @Test
+    void parsesNameEmphasis() {
+        assertEquals(com.bw.jAncestryChart.render.NameEmphasis.SURNAME,
+                LaunchOptions.parse(new String[0]).emphasis(), "the surnames by default");
+        assertEquals(com.bw.jAncestryChart.render.NameEmphasis.GIVEN,
+                LaunchOptions.parse(new String[] {"--emphasis", "given"}).emphasis());
+        assertEquals(com.bw.jAncestryChart.render.NameEmphasis.SURNAME,
+                LaunchOptions.parse(new String[] {"--emphasis", "Surname"}).emphasis());
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(new String[] {"--emphasis", "x"}));
+    }
+
+    @Test
     void parsesLineStyles() {
         assertEquals(LineStyle.STRAIGHT, LaunchOptions.parse(new String[] {"--lines", "straight"}).lineStyle());
         assertEquals(LineStyle.BENT, LaunchOptions.parse(new String[] {"--lines", "bent"}).lineStyle());

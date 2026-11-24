@@ -110,11 +110,23 @@ class WoodenTreeTest {
 
     @Test
     void trunkFlaresOnlyAtTheFootOfTheTree() {
-        TreeLayout layout = layout(LineStyle.TRUNK, TreeMode.ANCESTORS);
+        // without roots the trunk flares where it leaves the root person's box
+        Growth noRoots = new Growth(0.5, 0.4, 0.5, 0.6, 0.5, 0.5, 0.5, 0);
+        TreeLayout layout = new GenerationLayout(GenerationLayout.Settings.defaults().withLineStyle(LineStyle.TRUNK)
+                .withGrowth(noRoots)).layout(new TreeBuilder().build(TestData.fullPedigree(4).person("I1")
+                .orElseThrow(), TreeMode.ANCESTORS, 4), TreeMode.ANCESTORS);
         BranchNode root = layout.root();
         double foot = widthAt(layout.treeShape(), root.x(), root.y() - root.height() / 2 + WoodenTree.TUCK - 0.3);
         double limb = new WoodenTree(1, Growth.defaults(), List.of()).limbWidth(root);
         assertTrue(foot > 1.3 * limb, "the foot flares: " + foot + " vs " + limb);
+        // with roots the foot is below the box: there the roots come out side by side, wider than the trunk,
+        // and the trunk above the box does not flare
+        TreeLayout rooted = layout(LineStyle.TRUNK, TreeMode.ANCESTORS);
+        BranchNode r = rooted.root();
+        double above = widthAt(rooted.treeShape(), r.x(), r.y() - r.height() / 2 + WoodenTree.TUCK - 0.3);
+        assertTrue(above < 1.1 * limb, "no flare above the box: " + above + " vs " + limb);
+        double below = widthAt(rooted.treeShape(), r.x(), r.y() + r.height() / 2 + 2);
+        assertTrue(below > 1.1 * limb, "the roots' foot below the box: " + below + " vs " + limb);
     }
 
     @ParameterizedTest

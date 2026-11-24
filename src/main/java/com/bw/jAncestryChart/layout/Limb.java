@@ -1,8 +1,6 @@
 package com.bw.jAncestryChart.layout;
 
-import java.awt.Shape;
 import java.awt.geom.AffineTransform;
-import java.awt.geom.Area;
 import java.awt.geom.Path2D;
 import java.util.Arrays;
 
@@ -23,15 +21,14 @@ public final class Limb {
     private final double[] ny;
     private final long seed;
     private final boolean front;
-    /** For a limb in front: how far along its spine (from its base) it is hidden in the wood it grows from. */
-    private final double hidden;
-    /** For a limb in front: the part of it inside the wood it grows from (not painted), or {@code null}. */
-    private final Shape inside;
     private final double side;
+    /**
+     * The last point whose part of the limb is shaded; -1: all. A stem whose twigs go on from its end leaves its
+     * rounded end unshaded: the twigs' shading shows there, so the fork shows no seam.
+     */
+    private int shadedTo = -1;
     /** How far outline and shading strips reach beyond the ends of the limb, so meeting limbs overlap. */
     private static final double BAND_OVERRUN = 0.8;
-    /** How far inside the parent's edge the paint of a limb growing out of it ends (covering the edge line). */
-    private static final double INSET = 1.0;
 
     private Path2D outline;
     private Path2D stroke;
@@ -50,18 +47,7 @@ public final class Limb {
      * @param front painted in front of the other wood (the twigs of crowns)
      */
     Limb(double[] x, double[] y, double[] half, long seed, boolean front) {
-        this(x, y, half, seed, front, 0, null);
-    }
-
-    private Limb(double[] x, double[] y, double[] half, long seed, boolean front, double hidden, Limb parent) {
-        this(x, y, half, seed, front, hidden, parent, null);
-    }
-
-    /** {@code inside} is taken as given if not {@code null}; otherwise it is derived from {@code parent}. */
-    private Limb(double[] x, double[] y, double[] half, long seed, boolean front, double hidden, Limb parent,
-                 Shape inside) {
         this.front = front;
-        this.hidden = hidden;
         if (x.length < 2 || x.length != y.length || x.length != half.length) {
             throw new IllegalArgumentException("A limb needs at least two points with a width each");
         }
@@ -88,7 +74,6 @@ public final class Limb {
             ny[i] = tx / len;
         }
         side = nx[n / 2] > 0 ? 1 : -1;          // offset -1 must lead to the left: against a rightward normal
-        this.inside = inside != null ? inside : parent == null || hidden <= 0 ? null : insideOf(parent);
     }
 
     /** This limb moved, turned (or mirrored) by {@code t}; it keeps its width. */
@@ -103,8 +88,7 @@ public final class Limb {
             tx[i] = p[0];
             ty[i] = p[1];
         }
-        return new Limb(tx, ty, half, seed, front, hidden, null,
-                inside == null ? null : t.createTransformedShape(inside));
+        return new Limb(tx, ty, half, seed, front).shadedTo(shadedTo);
     }
 
     /** This limb upside down (y to -y). */
@@ -113,29 +97,7 @@ public final class Limb {
         for (int i = 0; i < y.length; i++) {
             my[i] = -y[i];
         }
-        Shape flipped = inside == null ? null
-                : new Path2D.Double(inside, AffineTransform.getScaleInstance(1, -1));
-        return new Limb(x, my, half, seed, front, hidden, null, flipped);
-    }
-
-    /**
-     * The part of this limb inside {@code parent}, a pixel short of its edge: there the parent shows (the
-     * limb's paint ends along the parent's edge, still covering the parent's edge line).
-     */
-    private Shape insideOf(Limb parent) {
-        double nearest = Double.MAX_VALUE;
-        double parentHalf = 1;
-        for (int i = 0; i < parent.x.length; i++) {
-            double d = Math.hypot(parent.x[i] - x[0], parent.y[i] - y[0]);
-            if (d < nearest) {
-                nearest = d;
-                parentHalf = parent.half[i];
-            }
-        }
-        double inset = Math.min(0.5, INSET / Math.max(1e-9, parentHalf));
-        Area area = new Area(outline());
-        area.intersect(new Area(parent.bandNear(-1 + inset, 1 - inset, 0, area.getBounds2D())));
-        return area;
+        return new Limb(x, my, half, seed, front).shadedTo(shadedTo);
     }
 
     public int size() {
@@ -159,6 +121,21 @@ public final class Limb {
         return Arrays.stream(half).max().orElse(0);
     }
 
+    /**
+     * How upright the limb stands, from 0 (lying, its edges facing up and down) to 1 (upright, its edges facing
+     * left and right): the mean of how far its sides face sideways, along its spine.
+     */
+    public double upright() {
+        double sum = 0;
+        double length = 0;
+        for (int i = 1; i < x.length; i++) {
+            double step = Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
+            sum += step * 0.5 * (Math.abs(nx[i]) + Math.abs(nx[i - 1]));
+            length += step;
+        }
+        return length == 0 ? 1 : sum / length;
+    }
+
     public long seed() {
         return seed;
     }
@@ -168,16 +145,20 @@ public final class Limb {
         return front;
     }
 
-    /** This limb, painted in front of the other wood. */
-    Limb toFront() {
-        return front ? this : new Limb(x, y, half, seed, true, 0, null);
+    /** This limb, shaded only up to the point {@code last} (-1: all of it); see {@link #bands}. */
+    Limb shadedTo(int last) {
+        shadedTo = last;
+        bands = null;
+        return this;
     }
 
-    /**
-     * This limb, painted in front of the other wood, growing out of {@code parent}: its edges are drawn only
-     * from where it leaves the parent, so no line runs across the parent's wood.
-     */
-    Limb joinedTo(Limb parent) {
+    /** This limb, painted in front of the other wood. */
+    Limb toFront() {
+        return front ? this : new Limb(x, y, half, seed, true);
+    }
+
+    /** How far along its spine (from its base) this limb runs inside {@code parent} before it leaves it. */
+    double lengthInside(Limb parent) {
         Path2D body = parent.bandNear(-1, 1, BAND_OVERRUN, outline().getBounds2D());
         double length = 0;
         for (int i = 1; i < x.length; i++) {
@@ -194,25 +175,11 @@ public final class Limb {
                         hi = t;
                     }
                 }
-                double at = i == 1 && !body.contains(x[0], y[0]) ? 0 : length + hi * step;
-                return new Limb(x, y, half, seed, true, at, parent);
+                return i == 1 && !body.contains(x[0], y[0]) ? 0 : length + hi * step;
             }
             length += step;
         }
-        return new Limb(x, y, half, seed, true, length, parent);
-    }
-
-    /** For a limb in front: how far along its spine (from its base) it is hidden in the wood it grows from. */
-    public double hidden() {
-        return hidden;
-    }
-
-    /**
-     * For a limb in front that grows out of other wood: its part inside that wood, which is not painted (the
-     * wood shows there); {@code null} if there is none.
-     */
-    public Shape inside() {
-        return inside;
+        return length;
     }
 
     /** The x of the spine at height {@code y} (linear between the points; clamped to the ends). */
@@ -244,8 +211,7 @@ public final class Limb {
 
     /**
      * The edges to draw: the closed {@link #outline()} for the wood itself; for a limb in front (which always
-     * grows out of other wood) its two sides and its end only, beginning where it leaves the wood it grows from
-     * ({@link #hidden()}): it joins that wood without a line across.
+     * grows out of other wood) its two sides and its end only: it joins that wood without a line across.
      */
     public Path2D stroke() {
         if (!front) {
@@ -259,47 +225,32 @@ public final class Limb {
 
     private Path2D openBand() {
         int n = x.length;
-        // the first point beyond the hidden part, and where between it and the one before the edges begin
-        int first = 1;
-        double length = 0;
-        double t = 0;
-        while (first < n) {
-            double step = Math.hypot(x[first] - x[first - 1], y[first] - y[first - 1]);
-            if (length + step >= hidden) {
-                t = step == 0 ? 0 : (hidden - length) / step;
-                break;
-            }
-            length += step;
-            first++;
-        }
         Path2D.Double p = new Path2D.Double();
-        if (first >= n) {
-            return p;
-        }
         double ex = ny[n - 1] * BAND_OVERRUN;
         double ey = -nx[n - 1] * BAND_OVERRUN;
-        p.moveTo(px(first - 1, -1) + t * (px(first, -1) - px(first - 1, -1)),
-                py(first - 1, -1) + t * (py(first, -1) - py(first - 1, -1)));
-        for (int i = first; i < n - 1; i++) {
+        p.moveTo(px(0, -1), py(0, -1));
+        for (int i = 1; i < n - 1; i++) {
             p.lineTo(px(i, -1), py(i, -1));
         }
         p.lineTo(px(n - 1, -1) + ex, py(n - 1, -1) + ey);
         p.lineTo(px(n - 1, 1) + ex, py(n - 1, 1) + ey);
-        for (int i = n - 2; i >= first; i--) {
+        for (int i = n - 2; i >= 0; i--) {
             p.lineTo(px(i, 1), py(i, 1));
         }
-        p.lineTo(px(first - 1, 1) + t * (px(first, 1) - px(first - 1, 1)),
-                py(first - 1, 1) + t * (py(first, 1) - py(first - 1, 1)));
         return p;
     }
 
-    /** The limb cut lengthwise into {@code count} strips of equal width, from its left edge to its right. */
+    /**
+     * The limb cut lengthwise into {@code count} strips of equal width, from its left edge to its right (for the
+     * shading; only up to the point set by {@link #shadedTo}, if any).
+     */
     public Path2D[] bands(int count) {
         Path2D[] cached = bands;
         if (cached == null || cached.length != count) {
             cached = new Path2D[count];
+            int last = shadedTo < 0 ? x.length - 1 : shadedTo;
             for (int k = 0; k < count; k++) {
-                cached[k] = band(-1 + 2.0 * k / count, -1 + 2.0 * (k + 1) / count, BAND_OVERRUN);
+                cached[k] = band(-1 + 2.0 * k / count, -1 + 2.0 * (k + 1) / count, BAND_OVERRUN, 0, last, true);
             }
             bands = cached;
         }
@@ -345,9 +296,14 @@ public final class Limb {
      * {@code overrun} further where these are the limb's own ends).
      */
     private Path2D band(double from, double to, double overrun, int first, int last) {
+        return band(from, to, overrun, first, last, false);
+    }
+
+    /** As above; with {@code cut}, the strip also reaches {@code overrun} beyond {@code last}. */
+    private Path2D band(double from, double to, double overrun, int first, int last, boolean cut) {
         int n = x.length;
         double so = first == 0 ? overrun : 0;
-        double eo = last == n - 1 ? overrun : 0;
+        double eo = last == n - 1 || cut ? overrun : 0;
         double sx = ny[first] * so;                   // the tangent is the normal turned back by 90 degrees
         double sy = -nx[first] * so;
         double ex = ny[last] * eo;

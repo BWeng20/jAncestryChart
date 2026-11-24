@@ -8,6 +8,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
+import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -68,10 +69,11 @@ public final class GenerationLayout {
      * @param growth        trunk lines: how naturally the wood grows (sway, irregular thickness, collars)
      * @param shape         trunk lines: generations in straight rows or in half-rings around the root (the
      *                      other line styles always use rows)
+     * @param seal          how the marriage seals show the date
      */
     public record Settings(boolean portraits, boolean marriages, double spacing, int compactFrom,
                            LineStyle lineStyle, double coupleGap, double thickness, double lineWidth,
-                           Growth growth, ChartShape shape) {
+                           Growth growth, ChartShape shape, SealStyle seal) {
 
         public static final double MIN_SPACING = 0.5;
         public static final double MAX_SPACING = 3;
@@ -94,13 +96,14 @@ public final class GenerationLayout {
                     : Math.max(MIN_LINE_WIDTH, Math.min(MAX_LINE_WIDTH, lineWidth));
             growth = growth == null ? Growth.defaults() : growth;
             shape = shape == null ? ChartShape.STANDARD : shape;
+            seal = seal == null ? SealStyle.TWO_LINES : seal;
         }
 
         /** In straight rows. */
         public Settings(boolean portraits, boolean marriages, double spacing, int compactFrom,
                         LineStyle lineStyle, double coupleGap, double thickness, double lineWidth, Growth growth) {
             this(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth,
-                    ChartShape.STANDARD);
+                    ChartShape.STANDARD, null);
         }
 
         /** {@code true} if the chart is laid out as a fan (only the trunk style can be). */
@@ -114,44 +117,87 @@ public final class GenerationLayout {
         }
 
         public Settings withPortraits(boolean value) {
-            return new Settings(value, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape);
+            return new Settings(value, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
         }
 
         public Settings withMarriages(boolean value) {
-            return new Settings(portraits, value, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape);
+            return new Settings(portraits, value, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
         }
 
         public Settings withSpacing(double value) {
-            return new Settings(portraits, marriages, value, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape);
+            return new Settings(portraits, marriages, value, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
         }
 
         public Settings withCompactFrom(int value) {
-            return new Settings(portraits, marriages, spacing, value, lineStyle, coupleGap, thickness, lineWidth, growth, shape);
+            return new Settings(portraits, marriages, spacing, value, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
         }
 
         public Settings withLineStyle(LineStyle value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, value, coupleGap, thickness, lineWidth, growth, shape);
+            return new Settings(portraits, marriages, spacing, compactFrom, value, coupleGap, thickness, lineWidth, growth, shape, seal);
         }
 
         public Settings withCoupleGap(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, value, thickness, lineWidth, growth, shape);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, value, thickness, lineWidth, growth, shape, seal);
         }
 
         public Settings withThickness(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, value, lineWidth, growth, shape);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, value, lineWidth, growth, shape, seal);
         }
 
         public Settings withLineWidth(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, value, growth, shape);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, value, growth, shape, seal);
         }
 
         public Settings withGrowth(Growth value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, value, shape);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, value, shape, seal);
         }
 
         public Settings withShape(ChartShape value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, value);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, value, seal);
         }
+
+        public Settings withSeal(SealStyle value) {
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, value);
+        }
+    }
+
+    /**
+     * The roots below the root person's box ({@link Roots}), where the trunk stands: at the start of the bough
+     * that leaves the root's row nearest to the root.
+     *
+     * @param dir 1: below the box on the screen, -1: above it (a chart that is turned upright afterwards)
+     */
+    private void growRoots(BranchNode root, List<BranchNode> nodes, List<Limb> boughs, double dir,
+                           List<Limb> limbs) {
+        Growth growth = settings.growth();
+        if (growth.rootLength() <= 0 || boughs.isEmpty()) {
+            return;
+        }
+        Limb foot = null;
+        double nearest = Double.MAX_VALUE;
+        for (Limb b : boughs) {
+            double d = Math.hypot(b.x(0) - root.x, b.y(0) - root.y);
+            if (d < nearest) {
+                nearest = d;
+                foot = b;
+            }
+        }
+        double x = foot.x(0);
+        // the roots come out below every box of the root's row the trunk passes behind
+        double edge = dir > 0 ? root.y + root.height / 2 : root.y - root.height / 2;
+        List<Rectangle2D> boxes = new ArrayList<>();
+        for (BranchNode n : nodes) {
+            Rectangle2D b = n.outline().getBounds2D();
+            if (n.generation() == 0 && b.getMinX() < x && x < b.getMaxX()) {
+                // the roots start behind this box
+                edge = dir > 0 ? Math.max(edge, b.getMaxY()) : Math.min(edge, b.getMinY());
+            } else {
+                boxes.add(b);
+            }
+        }
+        // they start where the trunk starts (so the wood is one piece), as thick as it is there
+        Roots.grow(x, edge, foot.y(0), dir, 2 * foot.halfWidth(0), root.width, growth.rootWidth(),
+                growth.rootLength(), boxes, root.person().id().hashCode(), limbs);
     }
 
     /** Free space between neighbouring boxes in a row (at spacing 1). */
@@ -164,9 +210,12 @@ public final class GenerationLayout {
     static final double CONNECTOR = 14;
     /** Vertical distance between the horizontal lines of different families of one person. */
     private static final double BUS_STEP = 8;
-    /** Height of the first bracket to a partner further out, above the top of the row. */
+    /**
+     * Height of the first bracket to a partner further out, above the top of the row (with one-line seals;
+     * taller seals raise it by the difference, so they stay clear of the row).
+     */
     static final double BRACKET_RISE = 18;
-    /** Vertical distance between nested brackets. */
+    /** Vertical distance between nested brackets (with one-line seals, like {@link #BRACKET_RISE}). */
     static final double BRACKET_STEP = 24;
     /** Distance of a bracket's foot from the side of the person's box. */
     private static final double BRACKET_INSET = 16;
@@ -181,7 +230,8 @@ public final class GenerationLayout {
     }
 
     public TreeLayout layout(BranchNode root, TreeMode mode) {
-        LabelGeometry.assignSizes(root, settings.portraits(), settings.compactFrom(), settings.marriages());
+        LabelGeometry.assignSizes(root, settings.portraits(), settings.compactFrom(),
+                settings.marriages() ? settings.seal().tallest() : 0);
         arrange(root, mode);
         Map<BranchNode, Double> sealX = new IdentityHashMap<>();
         place(root, 0, sealX);
@@ -196,7 +246,7 @@ public final class GenerationLayout {
             // a fan: every generation on a half-ring around the root. First the boxes are given their places on
             // the rings; the wood is then grown between them in the rows and bent into the fan with them.
             Fan f = new Fan(rows, r.y(), r.above(), r.below(), mode == TreeMode.ANCESTORS,
-                    ROW_GAP * settings.spacing(), gap(), this::fanGap);
+                    ROW_GAP * settings.spacing(), gap(), this::fanGap, footX(root, mode, sealX));
             if (f.bends()) {
                 Map<BranchNode, Double> before = new IdentityHashMap<>();
                 nodes.forEach(n -> before.put(n, n.x));
@@ -288,16 +338,23 @@ public final class GenerationLayout {
         }
         Supplier<Path2D> treeShape;
         if (settings.lineStyle().filled()) {
+            // the roots below the root person's box (the wood is in its place now, also in a fan; a descendant
+            // chart in rows still hangs downwards and is turned upright below)
+            List<Limb> trunk = fan != null ? wood.boughs().stream().map(bent::get).toList() : wood.boughs();
+            growRoots(root, nodes, trunk, fan == null && mode == TreeMode.DESCENDANTS ? -1 : 1, limbs);
+        }
+        if (settings.lineStyle().filled()) {
             // shoots decorate the free space inside the chart (they do not make it bigger)
             Rectangle2D b = bounds(nodes, couples, limbs, leaves);
             Rectangle2D area = new Rectangle2D.Double(b.getX() - 24, b.getY() - 24, b.getWidth() + 48,
                     b.getHeight() + 48);
             if (fan != null) {
                 // in a fan the light comes from outside, all around
-                Shoots.grow(settings.growth().shoots(), settings.growth().foliage(), fan::light, area, nodes, couples,
+                Shoots.grow(settings.growth().shoots(), settings.growth().shootLength(), settings.growth().foliage(),
+                        fan::light, area, nodes, couples,
                         wood.boughs().stream().map(bent::get).toList(), limbs, leaves);
             } else {
-                Shoots.grow(settings.growth().shoots(), settings.growth().foliage(),
+                Shoots.grow(settings.growth().shoots(), settings.growth().shootLength(), settings.growth().foliage(),
                         mode == TreeMode.ANCESTORS ? -1 : 1, area, nodes, couples, wood.boughs(), limbs, leaves);
             }
         }
@@ -362,7 +419,7 @@ public final class GenerationLayout {
         AffineTransform flip = AffineTransform.getScaleInstance(1, -1);
         couples.replaceAll(c -> new Couple(c.family(), c.first(), c.second(), c.x(),
                 c.glued() ? lowerEdge(c) : -c.y(), c.sealWidth(), c.glued(),
-                c.bracket() == null ? null : new Path2D.Double(c.bracket(), flip)));
+                c.bracket() == null ? null : new Path2D.Double(c.bracket(), flip), c.sealStyle()));
         links.replaceAll(l -> new Path2D.Double(l, flip));
         limbs.replaceAll(Limb::mirrored);
         leaves.replaceAll(Leaf::mirrored);
@@ -399,8 +456,11 @@ public final class GenerationLayout {
             Path2D line = c.bracket() == null && !c.glued()
                     ? fan.mapLine(c.first().x + c.first().width / 2, c.second().x - c.second().width / 2, c.y())
                     : null;
+            // on a ring the seal is bent along it, as the boxes are
+            double bend = c.first().generation() == 0 ? 0 : 1 / fan.distanceOf(new Point2D.Double(p[0], p[1]));
             return new Couple(c.family(), c.first(), c.second(), p[0], p[1], c.sealWidth(), c.glued(),
-                    c.bracket() == null ? null : fan.map(c.bracket()), fan.angleAt(c.x(), sealY), line);
+                    c.bracket() == null ? null : fan.map(c.bracket()), fan.angleAt(c.x(), sealY), line, bend,
+                    c.sealStyle());
         });
         links.replaceAll(fan::map);
         Map<Limb, Limb> bent = new IdentityHashMap<>();
@@ -414,9 +474,54 @@ public final class GenerationLayout {
         for (BranchNode n : nodes) {
             fan.place(n);
         }
+        // partners on a ring: the seal and the line between them from the boxes as they now stand
+        couples.replaceAll(c -> c.bracket() != null || c.first().generation() == 0 ? c : onRing(fan, outward, c));
         List<TurnedBox> boxes = nodes.stream().map(TurnedBox::new).toList();
         leaves.removeIf(leaf -> onABox(leaf, boxes));
         return bent;
+    }
+
+    /**
+     * Where a fan grows from: the root, or in a descendant chart the seal between the root and the partner whose
+     * children come first, where the trunk to them leaves (not on a bracket).
+     */
+    private static double footX(BranchNode root, TreeMode mode, Map<BranchNode, Double> sealX) {
+        if (mode == TreeMode.DESCENDANTS && !root.outer.isEmpty()) {
+            Family first = root.outer.get(0).parentFamily;
+            for (int i = 0; i < root.partners.size() && level(i) == 0; i++) {
+                BranchNode p = root.partners.get(i);
+                if (p.partnerFamily() == first && sealX.containsKey(p)) {
+                    return sealX.get(p);
+                }
+            }
+        }
+        return root.x;
+    }
+
+    /**
+     * Partners standing on a ring of a fan, placed by their boxes as they stand there (turned and, if wide,
+     * bent): a seal between partners standing close sits between their inner corners; partners standing apart
+     * are joined by a line along the ring from the side of one box to the side of the other, with the seal in
+     * the middle (in a descendant chart where the wood to the children leaves it, but still on the line).
+     *
+     * @param c the couple with its seal already mapped into the fan
+     */
+    private static Couple onRing(Fan fan, double outward, Couple c) {
+        BranchNode a = c.first();
+        BranchNode b = c.second();
+        Point2D.Double from = a.toChart(a.width / 2, c.glued() ? a.height / 2 : 0);
+        Point2D.Double to = b.toChart(-b.width / 2, c.glued() ? b.height / 2 : 0);
+        double t = 0.5;
+        double span = fan.angleOf(to) - fan.angleOf(from);
+        if (outward > 0 && Math.abs(span) > 1e-9) {
+            double margin = c.glued() ? 0 : (c.sealWidth() / 2 + CONNECTOR) / fan.distanceOf(from) / Math.abs(span);
+            double m = Math.min(0.5, margin);
+            t = (fan.angleOf(new Point2D.Double(c.x(), c.y())) - fan.angleOf(from)) / span;
+            t = Math.max(m, Math.min(1 - m, t));
+        }
+        Point2D.Double seal = fan.between(from, to, t);
+        return new Couple(c.family(), a, b, seal.x, seal.y, c.sealWidth(), c.glued(), null, fan.angleOf(seal),
+                fan.arc(from, to), 1 / fan.distanceOf(seal), c.sealStyle());
     }
 
     /** A box as it stands in a fan: the rectangle around it, and the way back into its upright frame. */
@@ -443,7 +548,7 @@ public final class GenerationLayout {
                 continue;
             }
             BranchNode n = box.node();
-            Rectangle2D local = box.back().createTransformedShape(leaf.shape()).getBounds2D();
+            Rectangle2D local = unbent(box.back().createTransformedShape(leaf.shape()).getBounds2D(), n.bend());
             double in = Shoots.BOX_INSET;
             if (local.intersects(-n.width / 2 + in, -n.height / 2 - n.overhang + in, n.width - 2 * in,
                     n.height + n.overhang + n.underhang - 2 * in)) {
@@ -451,6 +556,24 @@ public final class GenerationLayout {
             }
         }
         return false;
+    }
+
+    /** A rectangle given in the frame of a bent box, as the rectangle around it in the straight frame. */
+    private static Rectangle2D unbent(Rectangle2D r, double bend) {
+        if (bend == 0) {
+            return r;
+        }
+        Rectangle2D out = null;
+        for (double[] corner : new double[][] {{r.getMinX(), r.getMinY()}, {r.getMaxX(), r.getMinY()},
+            {r.getMinX(), r.getMaxY()}, {r.getMaxX(), r.getMaxY()}}) {
+            Point2D.Double p = Bend.unbend(corner[0], corner[1], bend);
+            if (out == null) {
+                out = new Rectangle2D.Double(p.x, p.y, 0, 0);
+            } else {
+                out.add(p);
+            }
+        }
+        return out;
     }
 
     /**
@@ -509,7 +632,9 @@ public final class GenerationLayout {
 
     /** The seal shows the full date on wide boxes and only the year on narrow ones. */
     private double sealWidth(Family family, BranchNode box) {
-        return settings.marriages() ? LabelGeometry.badgeWidth(Couple.note(family, !box.isNarrow())) : 0;
+        return settings.marriages()
+                ? settings.seal().width(Couple.note(family, !box.isNarrow()), family != null && family.isDivorced())
+                : 0;
     }
 
     /** The partners stand {@link #closeGap} apart (not pushed apart by their ancestors). */
@@ -526,7 +651,15 @@ public final class GenerationLayout {
         boolean glued = close(family, first, second);
         // close partners: in the middle at the lower edge (of the lower box, if the root is one of them)
         double y = glued ? first.y + Math.min(first.height, second.height) / 2 : first.y;
-        return new Couple(family, first, second, x, y, sealWidth(family, first), glued, null);
+        return new Couple(family, first, second, x, y, sealWidth(family, first), glued, null, settings.seal());
+    }
+
+    private double bracketRise() {
+        return BRACKET_RISE + settings.seal().tallest() - SealStyle.HEIGHT;
+    }
+
+    private double bracketStep() {
+        return BRACKET_STEP + settings.seal().tallest() - SealStyle.HEIGHT;
     }
 
     /**
@@ -545,7 +678,7 @@ public final class GenerationLayout {
     private Couple bracketCouple(BranchNode n, BranchNode p, int level, double sealX, Rows r) {
         boolean left = p.x < n.x;
         int g = n.generation();
-        double y = r.y()[g] - r.top()[g] - BRACKET_RISE - (level - 1) * BRACKET_STEP;
+        double y = r.y()[g] - r.top()[g] - bracketRise() - (level - 1) * bracketStep();
         double inset = BRACKET_INSET + (level - 1) * BRACKET_STEP / 3;
         if (left && !n.isNarrow() && LabelGeometry.hasPortraitSlot(n, settings.portraits())) {
             inset += (LabelGeometry.PORTRAIT_INSET + LabelGeometry.PORTRAIT_WIDTH) * LabelGeometry.scale(n);
@@ -557,7 +690,7 @@ public final class GenerationLayout {
         bracket.lineTo(p.x, y);
         bracket.lineTo(p.x, p.y - p.height / 2);
         return new Couple(p.partnerFamily(), left ? p : n, left ? n : p, sealX, y, sealWidth(p.partnerFamily(), n),
-                false, bracket);
+                false, bracket, settings.seal());
     }
 
     // ------------------------------------------------------------------ horizontal placement
@@ -1013,7 +1146,7 @@ public final class GenerationLayout {
                 levels = Math.max(levels, n.partners.isEmpty() ? 0 : level(n.partners.size() - 1));
             }
             if (levels > 0) {
-                above[g] += BRACKET_RISE + (levels - 1) * BRACKET_STEP + LabelGeometry.BADGE_HEIGHT / 2 + 2;
+                above[g] += bracketRise() + (levels - 1) * bracketStep() + settings.seal().tallest() / 2 + 2;
             }
         }
         boolean upwards = mode == TreeMode.ANCESTORS;

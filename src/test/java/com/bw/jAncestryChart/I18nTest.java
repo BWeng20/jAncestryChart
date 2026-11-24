@@ -88,6 +88,15 @@ class I18nTest {
         for (LineStyle s : LineStyle.values()) {
             assertTrue(base.contains("lineStyle." + s.name()), s.name());
         }
+        for (com.bw.jAncestryChart.layout.ChartShape s : com.bw.jAncestryChart.layout.ChartShape.values()) {
+            assertTrue(base.contains("shape." + s.name()), s.name());
+        }
+        for (com.bw.jAncestryChart.layout.SealStyle s : com.bw.jAncestryChart.layout.SealStyle.values()) {
+            assertTrue(base.contains("sealStyle." + s.name()), s.name());
+        }
+        for (com.bw.jAncestryChart.render.NameEmphasis e : com.bw.jAncestryChart.render.NameEmphasis.values()) {
+            assertTrue(base.contains("emphasis." + e.name()), e.name());
+        }
         for (GedcomDate.Qualifier q : GedcomDate.Qualifier.values()) {
             assertTrue(q == GedcomDate.Qualifier.EXACT || q == GedcomDate.Qualifier.UNPARSED
                     || base.contains("date." + q.name()), q.name());

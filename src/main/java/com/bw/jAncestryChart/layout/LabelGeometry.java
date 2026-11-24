@@ -1,8 +1,9 @@
 package com.bw.jAncestryChart.layout;
 
 /**
- * Sizes of the person boxes. The layout reserves exactly this space and the renderer draws into it,
- * so both agree without the layout needing fonts.
+ * Sizes of the person boxes and the marriage seals. The layout reserves exactly this space and the renderer
+ * draws into it. The boxes have fixed sizes (the renderer fits their text in); a seal is as wide as its text
+ * ({@link SealStyle}).
  *
  * <p>There are two kinds of boxes: the normal wide box (portrait on the left, text to the right) and,
  * in the compact outer generations, a narrow upright box (portrait on top, text below).
@@ -27,8 +28,6 @@ public final class LabelGeometry {
     public static final double NARROW_TEXT = 132;
     /** Part of a narrow box taken by the portrait (which sticks out {@link #PORTRAIT_OUT} above it). */
     public static final double NARROW_PORTRAIT = PORTRAIT_HEIGHT - PORTRAIT_OUT + 2;
-    /** Height of the marriage seal. */
-    public static final double BADGE_HEIGHT = 17;
     /** The root person's box is drawn larger. */
     public static final double ROOT_SCALE = 1.2;
 
@@ -47,37 +46,30 @@ public final class LabelGeometry {
     }
 
     /**
-     * Width of a marriage seal showing the given text (empty: rings only). A generous estimate without
-     * fonts; the renderer measures the real text.
-     */
-    public static double badgeWidth(String text) {
-        return text.isEmpty() ? 26 : 36 + 6.2 * text.length();
-    }
-
-    /**
      * Sizes the node, its partner boxes and everything further out.
      *
      * @param compactFrom first generation drawn with narrow boxes
-     * @param marriages   seals are shown (they sit on the lower edge of touching boxes)
+     * @param seal        height of the tallest marriage seal; 0 if seals are not shown (they sit on the lower
+     *                    edge of touching boxes)
      */
-    static void assignSizes(BranchNode node, boolean portraits, int compactFrom, boolean marriages) {
-        size(node, portraits, compactFrom, marriages);
+    static void assignSizes(BranchNode node, boolean portraits, int compactFrom, double seal) {
+        size(node, portraits, compactFrom, seal);
         for (BranchNode p : node.partners) {
-            size(p, portraits, compactFrom, marriages);
+            size(p, portraits, compactFrom, seal);
         }
         for (BranchNode c : node.outer) {
-            assignSizes(c, portraits, compactFrom, marriages);
+            assignSizes(c, portraits, compactFrom, seal);
         }
     }
 
-    private static void size(BranchNode node, boolean portraits, int compactFrom, boolean marriages) {
+    private static void size(BranchNode node, boolean portraits, int compactFrom, double seal) {
         node.narrow = !node.isRoot() && node.generation() >= compactFrom;
         boolean slot = hasPortraitSlot(node, portraits);
         if (node.narrow) {
             node.width = NARROW_WIDTH;
             node.height = NARROW_TEXT + (slot ? NARROW_PORTRAIT : 0);
             node.overhang = slot ? PORTRAIT_OUT : 0;
-            node.underhang = marriages ? BADGE_HEIGHT / 2 + 1 : 0;
+            node.underhang = seal > 0 ? seal / 2 + 1 : 0;
             return;
         }
         double s = scale(node);
@@ -85,6 +77,6 @@ public final class LabelGeometry {
         node.height = HEIGHT * s;
         double out = slot ? PORTRAIT_OUT * s : 0;
         node.overhang = out;
-        node.underhang = Math.max(out, marriages ? BADGE_HEIGHT / 2 + 1 : 0);
+        node.underhang = Math.max(out, seal > 0 ? seal / 2 + 1 : 0);
     }
 }

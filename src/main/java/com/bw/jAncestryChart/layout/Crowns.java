@@ -74,6 +74,19 @@ final class Crowns {
     static final double SHOOT_BEND_MAX = Math.toRadians(70);
     /** The same for a big branch: it reaches out further before it rises (its crown needs room beside the boxes). */
     static final double BRANCH_BEND = 0.3;
+    /** Points of the stem of a shoot or big branch (more than a twig's: its collar must be smooth). */
+    private static final int STEM_POINTS = 25;
+    /** How much the stem of a shoot or big branch swells where it leaves its bough (the branch collar). */
+    static final double COLLAR = 0.7;
+    /** The most of a stem that may run inside its bough (as a share of its length). */
+    private static final double MOST_INSIDE = 0.45;
+    /**
+     * How long a stem is taken to be (beyond its part in the bough) when deciding how far it swings out: the same
+     * for every length, so a shoot keeps its direction when it is made longer or shorter.
+     */
+    private static final double SWING_REACH = 60;
+    /** The end of a stem points at least this far from its bough, on its own side (it never turns across it). */
+    static final double OFF_BOUGH = Math.toRadians(25);
     /** How far a crown leans towards the side where it has more room, as a share of its height. */
     static final double LEAN = 0.25;
     /** The least free space beside a box for a twig to grow out of its side. */
@@ -237,11 +250,13 @@ final class Crowns {
      */
     private static void sides(Request r, Limb stem, double height, double foliage, List<Limb> twigs,
                               List<Leaf> leaves) {
-        Random random = new Random(r.seed() * 0x9E3779B97F4A7C15L + 23);
         double dir = r.dir();
         double light = light(dir);
         double w = Math.max(MIN_TWIG, r.width() * 0.8 * THINNER * 0.9);
         for (int side = -1; side <= 1; side += 2) {
+            // each side draws its own random numbers: whether one side grows (which depends on the foliage) does
+            // not change the other
+            Random random = new Random(r.seed() * 0x9E3779B97F4A7C15L + 23 + side);
             double free = side < 0 ? r.sideLeft() : r.sideRight();
             if (free < SIDE_MIN || random.nextDouble() > 0.4 + 0.6 * foliage) {
                 continue;
@@ -350,7 +365,8 @@ final class Crowns {
             double dx = shift.x(rib.getX1(), rib.getY1()) - rib.getX1();
             leaves.set(l, new Leaf(new Path2D.Double(AffineTransform.getTranslateInstance(dx, 0)
                     .createTransformedShape(leaf.shape())),
-                    new Line2D.Double(rib.getX1() + dx, rib.getY1(), rib.getX2() + dx, rib.getY2()), leaf.tone()));
+                    new Line2D.Double(rib.getX1() + dx, rib.getY1(), rib.getX2() + dx, rib.getY2()), leaf.tone(),
+                    leaf.behind()));
         }
     }
 
@@ -365,48 +381,90 @@ final class Crowns {
      * towards the light. Its first twigs fork evenly around the stem's end, so the crown goes on straight from
      * the stem.
      *
+     * @param base    where its stem starts, inside the bough
      * @param length  how far the shoot may reach
+     * @param deep    it branches three levels deep (a long shoot), otherwise two; decided by the room it has,
+     *                not by {@code length}, so a shoot made smaller to fit keeps its shape
      * @param width   the stem's width
      * @param light   where the light comes from (radians, screen coordinates; see {@link #light})
      */
-    static void shoot(double x, double y, double heading, double length, double width, double light, double foliage,
-                      long seed, List<Limb> twigs, List<Leaf> leaves) {
+    static void shoot(Base base, double x, double y, double heading, double length, boolean deep, double width,
+                      double light, double foliage, long seed, List<Limb> twigs, List<Leaf> leaves) {
         Random random = new Random(seed * 0x2545F4914F6CDD1DL + 29);
-        double end = bentEnd(heading, light, SHOOT_BEND, random);
-        Limb stem = bentStem(x, y, heading, end, 0.45 * length, width, width * 0.85, seed);
+        double end = offBough(base, heading, bentEnd(heading, light, SHOOT_BEND, random));
+        Limb stem = stem(base, x, y, heading, end, 0.45 * length, width, width * 0.85, seed);
         twigs.add(stem);
-        int depth = length > SHOOT_DEEP ? 3 : 2;
+        int depth = deep ? 3 : 2;
         double first = 0.55 * length / (depth == 3 ? 1 + SHORTER + SHORTER * SHORTER : 1 + SHORTER);
         // its first twigs fork evenly around the stem's end: the crown goes on straight from the stem
         branch(stem, end, light, first, width * 0.85 * THINNER, depth, foliage, random, seed, twigs, leaves, 1);
     }
 
     /**
-     * A big branch growing from a thick bough: a strong stem that bends up towards the light in an even arc,
-     * then a crown of its own, branching three levels deep; its first twigs fork evenly around the stem's end,
-     * so the crown goes on straight from the stem.
-     *
-     * @param length how far the branch may reach
-     * @param width  the stem's width where it leaves the bough
-     * @param stems  receives the stem (to be joined to the wood it grows from, see {@link Limb#joinedTo})
-     * @param light  where the light comes from (radians, screen coordinates; see {@link #light})
-     * @param twigs  receives the twigs of its crown (painted in front of the other wood)
+     * Where the stem of a shoot or big branch starts: inside the bough it grows from, leaving it at a slant in
+     * the direction the bough grows ("departure"), so it swings out of the bough instead of standing across it.
      */
-    static void bigBranch(double x, double y, double heading, double length, double width, double light,
+    record Base(double x, double y, double departure, double along, Limb bough) {
+    }
+
+    /**
+     * {@code end}, but kept at least {@link #OFF_BOUGH} away from the bough's direction ({@code base.along()}) on
+     * the side where the shoot heads: bent towards the light, a stem must not turn across its own bough.
+     */
+    static double offBough(Base base, double heading, double end) {
+        return offBough(base.along(), heading, end);
+    }
+
+    /** As above, for a bough growing in the direction {@code along}. */
+    static double offBough(double along, double heading, double end) {
+        double side = Math.signum(angleBetween(along, heading));
+        double off = angleBetween(along, end) * side;
+        return off >= OFF_BOUGH ? end : along + side * OFF_BOUGH;
+    }
+
+    /**
+     * A big branch growing from a thick bough: a stem that swings out of the bough and bends up towards the
+     * light, then a crown of its own, branching three levels deep; its first twigs fork evenly around the stem's
+     * end, so the crown goes on straight from the stem. Stem and crown are part of the wood (not in front).
+     *
+     * @param base   where its stem starts, inside the bough
+     * @param length how far the branch may reach
+     * @param width  the stem's width (without its collar)
+     * @param stems  receives the stem
+     * @param light  where the light comes from (radians, screen coordinates; see {@link #light})
+     * @param twigs  receives the twigs of its crown
+     */
+    static void bigBranch(Base base, double x, double y, double heading, double length, double width, double light,
                           double foliage, long seed, List<Limb> stems, List<Limb> twigs, List<Leaf> leaves) {
         Random random = new Random(seed * 0x2545F4914F6CDD1DL + 41);
-        // the stem bends up towards the light in an even arc; its crown forks evenly around its end, so it goes
-        // on straight from the stem
-        double end = bentEnd(heading, light, BRANCH_BEND, random);
-        Limb stem = bentStem(x, y, heading, end, (0.32 + 0.1 * random.nextDouble()) * length, width, width * 0.75,
-                seed);
+        // the stem swings out of the bough and bends up towards the light; its crown forks evenly around its
+        // end, so it goes on straight from the stem
+        double end = offBough(base, heading, bentEnd(heading, light, BRANCH_BEND, random));
+        Limb stem = stem(base, x, y, heading, end, (0.32 + 0.1 * random.nextDouble()) * length, width,
+                width * 0.75, seed);
         stems.add(stem);
         List<Limb> crown = new ArrayList<>();
         branch(stem, end, light, 0.42 * length / (1 + SHORTER), width * 0.75 * THINNER, DEPTH, foliage, random,
                 seed, crown, leaves, 1);
-        for (Limb twig : crown) {
-            twigs.add(twig.toFront());
-        }
+        twigs.addAll(crown);
+    }
+
+    /**
+     * A stem from the base leaving in the direction {@code start} and ending, {@code reach} away in the direction
+     * {@code chord}, in the direction {@code end}.
+     */
+    private static Limb arc(Base base, double start, double chord, double end, double reach, double w1, double w2,
+                            long seed) {
+        double ex = base.x() + Math.cos(chord) * reach * 0.97;
+        double ey = base.y() + Math.sin(chord) * reach * 0.97;
+        return curve(base.x(), base.y(), base.x() + Math.cos(start) * reach / 3,
+                base.y() + Math.sin(start) * reach / 3, ex - Math.cos(end) * reach / 3,
+                ey - Math.sin(end) * reach / 3, ex, ey, w1, w2, seed, STEM_POINTS);
+    }
+
+    /** The index of the end of a twig or stem's spine, where its own twigs start (its rounded end follows). */
+    static int end(Limb limb) {
+        return limb.size() - 1 - CAP;
     }
 
     /**
@@ -420,16 +478,48 @@ final class Crowns {
     }
 
     /**
-     * A stem leaving {@code (x, y)} in the direction {@code heading} and bending in an even arc until it points
-     * to {@code end}; {@code length} long, tapering from {@code w1} to {@code w2}.
+     * The stem of a shoot or big branch. Its crown sits where a stem leaving the wood at {@code (x, y)} in the
+     * direction {@code heading} and bending in an even arc until it points to {@code end} would end
+     * ({@code length} long). The stem itself starts at the {@link Base} inside the bough and leaves it at a
+     * slant, in the bough's direction; it swings out towards its crown, tapering from {@code w1} to {@code w2},
+     * and swells where it leaves the bough (its collar), so that its edges run smoothly into the bough's.
      */
-    private static Limb bentStem(double x, double y, double heading, double end, double length, double w1,
-                                 double w2, long seed) {
-        double chord = heading + angleBetween(heading, end) / 2;
-        double ex = x + Math.cos(chord) * length * 0.97;
-        double ey = y + Math.sin(chord) * length * 0.97;
-        return curve(x, y, x + Math.cos(heading) * length / 3, y + Math.sin(heading) * length / 3,
-                ex - Math.cos(end) * length / 3, ey - Math.sin(end) * length / 3, ex, ey, w1, w2, seed);
+    private static Limb stem(Base base, double x, double y, double heading, double end, double length, double w1,
+                             double w2, long seed) {
+        // an even arc from the departure to the end's direction, as long as the stem plus its part in the bough;
+        // if most of it would run inside the bough (where the bough itself grows towards the light), it swings
+        // further out, towards the heading it leaves the wood in
+        double start = base.departure();
+        double inBough = Math.hypot(x - base.x(), y - base.y());
+        double even = start + angleBetween(start, end) / 2;
+        // how far it swings out is decided at one length for all (so its direction does not change with it)
+        double chord = even;
+        for (double share = 0; share <= 1 + 1e-9; share += 0.25) {
+            chord = even + angleBetween(even, heading) * share;
+            double test = inBough + SWING_REACH;
+            if (arc(base, start, chord, end, test, w1, w2, seed).lengthInside(base.bough()) <= MOST_INSIDE * test) {
+                break;
+            }
+        }
+        Limb plain = arc(base, start, chord, end, length + inBough, w1, w2, seed);
+        double out = plain.lengthInside(base.bough());
+        // the collar: full inside the bough, fading over about the stem's width outside it
+        double[] px = new double[plain.size()];
+        double[] py = new double[plain.size()];
+        double[] half = new double[plain.size()];
+        double along = 0;
+        int fork = end(plain);
+        for (int i = 0; i < plain.size(); i++) {
+            if (i > 0) {
+                along += Math.hypot(plain.x(i) - plain.x(i - 1), plain.y(i) - plain.y(i - 1));
+            }
+            px[i] = plain.x(i);
+            py[i] = plain.y(i);
+            double beyond = Math.max(0, along - out) / Math.max(1, w1);
+            half[i] = plain.halfWidth(i) * (i > fork ? 1 : 1 + COLLAR * Math.exp(-beyond * beyond));
+        }
+        // its twigs go on from its end, as wide as it is there: its rounded end is shaded as theirs
+        return new Limb(px, py, half, seed).shadedTo(fork);
     }
 
     /**
@@ -449,8 +539,11 @@ final class Crowns {
     private static void branch(Limb parent, double heading, double light, double length, double width, int depth,
                                double foliage, Random random, long seed, List<Limb> twigs, List<Leaf> leaves,
                                double keep) {
-        double bx = parent.x(END);
-        double by = parent.y(END);
+        int fork = end(parent);
+        double bx = parent.x(fork);
+        double by = parent.y(fork);
+        // the first twigs of a shoot or branch (keep 1) start as wide as its stem ends: the fork shows no step
+        double from = keep == 1 ? 2 * parent.halfWidth(fork) : 0;
         int count = random.nextDouble() < 0.2 ? 3 : 2;
         double spread = Math.toRadians(22 + 16 * random.nextDouble());
         double tilt = angleBetween(light, heading);
@@ -463,17 +556,20 @@ final class Crowns {
             double h = light + a;
             double len = length * (0.7 + 0.6 * random.nextDouble());
             double w = Math.max(MIN_TWIG, width);
-            Limb twig = twig(bx, by, h, len, w, Math.max(MIN_TWIG, w * THINNER), (random.nextDouble() - 0.5) * 0.5,
-                    seed * 31 + depth * 7 + i);
+            Limb twig = twig(bx, by, h, len, Math.max(w, from), Math.max(MIN_TWIG, w * THINNER),
+                    (random.nextDouble() - 0.5) * 0.5, seed * 31 + depth * 7 + i);
             twigs.add(twig);
+            // the leaves draw from their own random numbers: how many there are depends on the foliage, and the
+            // twigs (drawing from the others) must grow the same at any foliage
+            Random forLeaves = new Random(random.nextLong());
             if (depth <= 2) {
-                alongTwig(twig, h, foliage, depth == 1 ? 2 : 1, random, leaves);
+                alongTwig(twig, h, foliage, depth == 1 ? 2 : 1, forLeaves, leaves);
             }
             if (depth > 1) {
                 branch(twig, h, light, length * SHORTER, w * THINNER, depth - 1, foliage, random, seed, twigs,
                         leaves);
             } else {
-                atEnd(twig, h, foliage, random, leaves);
+                atEnd(twig, h, foliage, forLeaves, leaves);
             }
         }
     }
@@ -499,15 +595,22 @@ final class Crowns {
         }
     }
 
-    /** Leaves along a twig, alternating sides. */
+    /**
+     * Leaves along a twig, alternating sides: {@code count}, and with more foliage one more, the outermost. Every
+     * leaf has its place, side, angle and shape whatever the foliage, so the foliage only adds that leaf and
+     * makes them all larger.
+     */
     private static void alongTwig(Limb twig, double heading, double foliage, int count, Random random,
                                   List<Leaf> leaves) {
-        int many = count + (random.nextDouble() < foliage ? 1 : 0);
-        for (int k = 0; k < many; k++) {
-            int at = (int) Math.round(END * (0.35 + 0.5 * (k + 1) / (many + 1)));
+        boolean extra = random.nextDouble() < foliage;
+        for (int k = 0; k <= count; k++) {
+            int at = (int) Math.round(END * (0.35 + 0.5 * (k + 1) / (count + 2)));
             double side = (k % 2 == 0) == random.nextBoolean() ? 1 : -1;
             double a = heading + side * Math.toRadians(45 + 20 * random.nextDouble());
-            leaves.add(leaf(twig.x(at), twig.y(at), a, foliage, random));
+            Leaf leaf = leaf(twig.x(at), twig.y(at), a, foliage, random);
+            if (k < count || extra) {
+                leaves.add(leaf);
+            }
         }
     }
 
@@ -543,11 +646,18 @@ final class Crowns {
      */
     private static Limb curve(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3,
                               double w1, double w2, long seed) {
-        double[] px = new double[POINTS + CAP];
-        double[] py = new double[POINTS + CAP];
-        double[] half = new double[POINTS + CAP];
-        for (int i = 0; i < POINTS; i++) {
-            double t = (double) i / (POINTS - 1);
+        return curve(x0, y0, x1, y1, x2, y2, x3, y3, w1, w2, seed, POINTS);
+    }
+
+    /** As above, with {@code points} points along the curve (before its rounded end). */
+    private static Limb curve(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3,
+                              double w1, double w2, long seed, int points) {
+        int end = points - 1;
+        double[] px = new double[points + CAP];
+        double[] py = new double[points + CAP];
+        double[] half = new double[points + CAP];
+        for (int i = 0; i < points; i++) {
+            double t = (double) i / (points - 1);
             double u = 1 - t;
             px[i] = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
             py[i] = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
@@ -558,8 +668,8 @@ final class Crowns {
         double ty = y3 - y2;
         double len = Math.hypot(tx, ty);
         if (len < 1e-9) {
-            tx = x3 - px[END - 1];
-            ty = y3 - py[END - 1];
+            tx = x3 - px[end - 1];
+            ty = y3 - py[end - 1];
             len = Math.max(1e-9, Math.hypot(tx, ty));
         }
         tx /= len;
@@ -567,9 +677,9 @@ final class Crowns {
         double r = w2 / 2;
         for (int k = 1; k <= CAP; k++) {
             double t = (double) k / CAP;
-            px[END + k] = x3 + tx * r * t;
-            py[END + k] = y3 + ty * r * t;
-            half[END + k] = r * Math.sqrt(Math.max(0, 1 - t * t));
+            px[end + k] = x3 + tx * r * t;
+            py[end + k] = y3 + ty * r * t;
+            half[end + k] = r * Math.sqrt(Math.max(0, 1 - t * t));
         }
         return new Limb(px, py, half, seed);
     }
