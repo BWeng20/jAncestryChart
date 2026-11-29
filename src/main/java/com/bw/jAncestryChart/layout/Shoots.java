@@ -606,7 +606,7 @@ final class Shoots {
                     double s = n.isNarrow() ? 1 : LabelGeometry.scale(n);
                     double w = LabelGeometry.PORTRAIT_WIDTH * s;
                     double h = LabelGeometry.PORTRAIT_HEIGHT * s;
-                    double left = n.isNarrow() ? -w / 2 : -bw / 2 + LabelGeometry.PORTRAIT_INSET * s;
+                    double left = n.isNarrow() ? -w / 2 : -bw / 2 + n.portraitInset() * s;
                     add(n, new Ellipse2D.Double(left - MARGIN, top - MARGIN, w + 2 * MARGIN, h + 2 * MARGIN));
                 }
                 if (n.isTruncated()) {

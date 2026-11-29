@@ -3,6 +3,7 @@ package com.bw.jAncestryChart.render;
 import com.bw.jAncestryChart.layout.Bend;
 import com.bw.jAncestryChart.layout.Fonts;
 import com.bw.jAncestryChart.layout.SealStyle;
+import com.bw.jAncestryChart.layout.BoxSpacing;
 import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.Couple;
 import com.bw.jAncestryChart.layout.LabelGeometry;
@@ -27,12 +28,14 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
+import java.awt.geom.PathIterator;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Paints a {@link TreeLayout} with Java2D: lines to the children, couples with their marriage seals,
@@ -55,16 +58,20 @@ public final class TreeRenderer {
      * @param given        size and style of the given names (with the given names emphasised: of the surname)
      * @param surname      size and style of the surname (with the given names emphasised: of the given names)
      * @param dates        size and style of the dates of birth and death
+     * @param cornerRadius radius in pixels of the rounded corners of the person boxes, from 0 (square) to
+     *                     {@value #MAX_CORNER_RADIUS} (as round as a box allows)
      */
     public record Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
                           double marriageLine, boolean transparent, NameEmphasis emphasis, TextFont given,
-                          TextFont surname, TextFont dates) {
+                          TextFont surname, TextFont dates, double cornerRadius) {
 
         public static final double DEFAULT_SHADING = 0.6;
         public static final double DEFAULT_BARK = 0.35;
         public static final double DEFAULT_MARRIAGE_LINE = 1.6;
         public static final double MIN_MARRIAGE_LINE = 0.5;
         public static final double MAX_MARRIAGE_LINE = 8;
+        public static final double DEFAULT_CORNER_RADIUS = 11;
+        public static final double MAX_CORNER_RADIUS = 30;
 
         public Options {
             shading = Double.isNaN(shading) ? DEFAULT_SHADING : Math.max(0, Math.min(1, shading));
@@ -75,6 +82,16 @@ public final class TreeRenderer {
             given = given == null ? TextFont.GIVEN : given;
             surname = surname == null ? TextFont.SURNAME : surname;
             dates = dates == null ? TextFont.DATES : dates;
+            cornerRadius = Double.isNaN(cornerRadius) ? DEFAULT_CORNER_RADIUS
+                    : Math.max(0, Math.min(MAX_CORNER_RADIUS, cornerRadius));
+        }
+
+        /** With the corners of the boxes as round as usual. */
+        public Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
+                       double marriageLine, boolean transparent, NameEmphasis emphasis, TextFont given,
+                       TextFont surname, TextFont dates) {
+            this(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, emphasis, given, surname,
+                    dates, Double.NaN);
         }
 
         /** With the usual fonts. */
@@ -106,12 +123,12 @@ public final class TreeRenderer {
 
         public Options withSurface(double shadingValue, double barkValue) {
             return new Options(portraits, fillBranches, boxes, shadingValue, barkValue, marriageLine, transparent,
-                    emphasis, given, surname, dates);
+                    emphasis, given, surname, dates, cornerRadius);
         }
 
         public Options withMarriageLine(double value) {
             return new Options(portraits, fillBranches, boxes, shading, bark, value, transparent, emphasis, given,
-                    surname, dates);
+                    surname, dates, cornerRadius);
         }
 
         /**
@@ -120,18 +137,24 @@ public final class TreeRenderer {
          */
         public Options withTransparentBackground(boolean value) {
             return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, value, emphasis, given,
-                    surname, dates);
+                    surname, dates, cornerRadius);
         }
 
         public Options withNameEmphasis(NameEmphasis value) {
             return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, value, given,
-                    surname, dates);
+                    surname, dates, cornerRadius);
+        }
+
+        /** With the corners of the person boxes this round (radius in pixels). */
+        public Options withCornerRadius(double value) {
+            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, emphasis, given,
+                    surname, dates, value);
         }
 
         /** With the given names, the surname and the dates in these sizes and styles. */
         public Options withFonts(TextFont givenFont, TextFont surnameFont, TextFont datesFont) {
             return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, emphasis,
-                    givenFont, surnameFont, datesFont);
+                    givenFont, surnameFont, datesFont, cornerRadius);
         }
     }
 
@@ -228,19 +251,40 @@ public final class TreeRenderer {
         g.fill(new Rectangle2D.Double(0, 0, width, height));
     }
 
+    /**
+     * What of the chart is drawn: all of it, or one of two layers that, laid one over the other, give the whole
+     * chart (e.g. to print the tree and the boxes separately, or to edit them apart).
+     */
+    public enum Layer {
+        /** The whole chart. */
+        ALL,
+        /** Only the tree: the wood with its roots, the leaves and the shoots (of the trunk style; nothing else). */
+        TREE,
+        /** Everything but the tree: the boxes, the marriage seals and all lines (between partners and, in the line
+         * styles, between the generations). */
+        BOXES
+    }
+
     /** Paints the chart in world coordinates (the caller sets up the transform). */
     public void paint(Graphics2D g, TreeLayout layout, Options options, BranchNode highlighted) {
+        paint(g, layout, options, highlighted, Layer.ALL);
+    }
+
+    /** Paints {@code layer} of the chart in world coordinates (the caller sets up the transform). */
+    public void paint(Graphics2D g, TreeLayout layout, Options options, BranchNode highlighted, Layer layer) {
         if (layout.lineStyle().filled()) {
-            paintBranches(g, layout, options);
-        } else {
+            if (layer != Layer.BOXES) {
+                paintBranches(g, layout, options);
+            }
+        } else if (layer != Layer.TREE) {
             g.setColor(LINK);                  // the lines are already outlined: one shape for the whole tree
             g.fill(layout.treeShape());
         }
-        if (!options.boxes()) {
+        if (!options.boxes() || layer == Layer.TREE) {
             return;                            // only the tree
         }
         for (Couple c : layout.couples()) {
-            paintCoupleConnector(g, c, (float) options.marriageLine());
+            paintCoupleConnector(g, c, (float) options.marriageLine(), options.cornerRadius());
         }
         for (BranchNode n : layout.nodes()) {
             paintLabel(g, n, n == highlighted, options);
@@ -497,6 +541,18 @@ public final class TreeRenderer {
      * become too large.
      */
     public BufferedImage renderImage(TreeLayout layout, double scale, Options options) {
+        return renderImage(layout, scale, options, Layer.ALL);
+    }
+
+    /**
+     * Renders {@code layer} of the chart into an image as {@link #renderImage(TreeLayout, double, Options)} does: the
+     * layers of a chart are equally large and lie exactly one over the other. The boxes are always rendered on a
+     * transparent background (they are laid over the tree); the tree as {@code options} say.
+     */
+    public BufferedImage renderImage(TreeLayout layout, double scale, Options options, Layer layer) {
+        if (layer == Layer.BOXES) {
+            options = options.withTransparentBackground(true);
+        }
         Rectangle2D b = layout.bounds();
         double s = Math.min(scale, maxScale(layout));
         Dimension size = imageSize(layout, s);
@@ -512,7 +568,7 @@ public final class TreeRenderer {
             }
             g.scale(s, s);
             g.translate(-b.getX(), -b.getY());
-            paint(g, layout, options, null);
+            paint(g, layout, options, null, layer);
         } finally {
             g.dispose();
         }
@@ -534,14 +590,15 @@ public final class TreeRenderer {
             double w = node.width() / scale;
             double h = node.height() / scale;
             double top = -h / 2;
+            double arc = 2 * options.cornerRadius();             // in the box's own units: the root's is drawn larger
             // a wide box on a ring of a fan chart is bent along it (in the box's own, scaled units)
             double bend = node.bend() * scale;
-            Shape box = Bend.shape(new RoundRectangle2D.Double(-w / 2, top, w, h, 22, 22), bend);
+            Shape box = Bend.shape(new RoundRectangle2D.Double(-w / 2, top, w, h, arc, arc), bend);
             Color accent = colorFor(person.sex());
             boolean root = node.isRoot();
 
             g2.setColor(SHADOW);
-            g2.fill(Bend.shape(new RoundRectangle2D.Double(-w / 2 + 1.5, top + 3, w, h, 22, 22), bend));
+            g2.fill(Bend.shape(new RoundRectangle2D.Double(-w / 2 + 1.5, top + 3, w, h, arc, arc), bend));
             g2.setPaint(new GradientPaint(0, (float) top, root ? ROOT_TOP : LABEL_TOP, 0, (float) (top + h),
                     root ? ROOT_BOTTOM : LABEL_BOTTOM));
             g2.fill(box);
@@ -564,17 +621,20 @@ public final class TreeRenderer {
                 }
                 return;
             }
-            double textX = 0;
-            double textMax = w - 20;
+            // the distances inside the box (the usual ones or those chosen for it): without a portrait the text is
+            // centred between the margins
+            BoxSpacing spacing = node.spacing();
+            double textX = (spacing.left() - spacing.right()) / 2;
+            double textMax = w - spacing.left() - spacing.right();
             boolean centered = true;
             if (slot) {
                 // an upright oval, a little taller than the box, sticking out above and below it
-                double px = -w / 2 + LabelGeometry.PORTRAIT_INSET;
+                double px = -w / 2 + spacing.left();
                 double py = top - LabelGeometry.PORTRAIT_OUT;
                 paintPortrait(g2, person, new Ellipse2D.Double(px, py, LabelGeometry.PORTRAIT_WIDTH,
                         LabelGeometry.PORTRAIT_HEIGHT), frame, bend);
-                textX = px + LabelGeometry.PORTRAIT_WIDTH + 9;
-                textMax = w / 2 - 9 - textX;
+                textX = px + LabelGeometry.PORTRAIT_WIDTH + spacing.gap();
+                textMax = w / 2 - spacing.right() - textX;
                 centered = false;
             }
             // the given names, the surname and the dates in the fonts set (with the given names emphasised the two
@@ -610,6 +670,31 @@ public final class TreeRenderer {
         } finally {
             g2.dispose();
         }
+    }
+
+    /**
+     * How wide the text of a person's wide box is when drawn with {@code options}: its names (the wider of the given
+     * names and the surname) and its dates, in the fonts and sizes set, as {@link #paintLabel} draws them in a box of
+     * the usual height. The layout fits the boxes hanging below a chart to it
+     * ({@link com.bw.jAncestryChart.layout.GenerationLayout#withTextWidth}).
+     */
+    public static Function<Person, LabelGeometry.TextWidth> textWidth(Options options) {
+        Fonts fonts = Fonts.get();
+        return person -> {
+            boolean givenLarge = options.emphasis() == NameEmphasis.GIVEN && !person.givenNames().isBlank();
+            Font givenFont = options.given().of(fonts.given);
+            Font surnameFont = options.surname().of(fonts.surname);
+            Font namesFont = givenLarge ? surnameFont : givenFont;
+            Font familyFont = givenLarge ? givenFont : surnameFont;
+            Font datesFont = options.dates().of(fonts.years);
+            double h = LabelGeometry.HEIGHT;
+            double fit = lines(-h / 2, h, namesFont, familyFont, datesFont)[3];
+            String given = person.givenNames();
+            String family = !givenLarge && person.surname().isEmpty() && given.isEmpty() ? person.fullName()
+                    : person.surname();
+            return new LabelGeometry.TextWidth(Math.max(fonts.width(scaled(namesFont, fit), given),
+                    fonts.width(scaled(familyFont, fit), family)), fonts.width(scaled(datesFont, fit), person.lifeSpan()));
+        };
     }
 
     /**
@@ -829,32 +914,60 @@ public final class TreeRenderer {
     // ------------------------------------------------------------------ couples
 
     /**
-     * The line joining two partners, from the edge of one box to the edge of the other (none if they touch),
-     * or the bracket over a partner to one further out; {@code width} in pixels.
+     * The line joining two partners, from the edge of one box to the edge of the other, or the bracket over a partner
+     * to one further out; {@code width} in pixels. The line runs on into both boxes as far as their corners are
+     * rounded ({@code cornerRadius}): the boxes, drawn over it, end it at their outline, also where it meets them at
+     * a rounded corner (touching boxes show it only in the notch between their corners).
      */
-    private static void paintCoupleConnector(Graphics2D g, Couple c, float width) {
+    private static void paintCoupleConnector(Graphics2D g, Couple c, float width, double cornerRadius) {
+        g.setColor(c.hasSeal() ? GOLD : LINK);
+        g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         if (c.bracket() != null) {
-            g.setColor(c.hasSeal() ? GOLD : LINK);
-            g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.draw(c.bracket());
             return;
         }
+        double into = cornerRadius + 1;
+        double intoFirst = c.first().isNarrow() ? into : into * LabelGeometry.scale(c.first());
+        double intoSecond = c.second().isNarrow() ? into : into * LabelGeometry.scale(c.second());
         if (c.line() != null) {
             // in a fan chart it follows the ring; partners too close for the seal between them may still stand
             // apart there (their seal at their inner corners): the line joins them as it does in the rows
-            g.setColor(c.hasSeal() ? GOLD : LINK);
-            g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(c.line());
+            g.draw(extended(c.line(), intoFirst, intoSecond));
             return;
         }
         double from = c.first().x() + c.first().width() / 2;
         double to = c.second().x() - c.second().width() / 2;
-        if (to - from < 0.5) {
-            return;
+        g.draw(new Line2D.Double(from - intoFirst, c.y(), to + intoSecond, c.y()));
+    }
+
+    /** {@code line} running on straight beyond its start by {@code atStart} and beyond its end by {@code atEnd}. */
+    static Path2D extended(Shape line, double atStart, double atEnd) {
+        List<Point2D.Double> points = new ArrayList<>();
+        double[] c = new double[6];
+        for (PathIterator it = line.getPathIterator(null, 0.25); !it.isDone(); it.next()) {
+            if (it.currentSegment(c) != PathIterator.SEG_CLOSE) {
+                Point2D.Double p = new Point2D.Double(c[0], c[1]);
+                if (points.isEmpty() || points.get(points.size() - 1).distance(p) > 1e-9) {
+                    points.add(p);
+                }
+            }
         }
-        g.setColor(c.hasSeal() ? GOLD : LINK);
-        g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.draw(new Line2D.Double(from, c.y(), to, c.y()));
+        Path2D.Double path = new Path2D.Double();
+        if (points.size() < 2) {
+            return path;
+        }
+        Point2D.Double a = points.get(0);
+        Point2D.Double b = points.get(1);
+        double d = a.distance(b);
+        path.moveTo(a.x + (a.x - b.x) / d * atStart, a.y + (a.y - b.y) / d * atStart);
+        for (Point2D.Double p : points) {
+            path.lineTo(p.x, p.y);
+        }
+        Point2D.Double y = points.get(points.size() - 1);
+        Point2D.Double z = points.get(points.size() - 2);
+        d = y.distance(z);
+        path.lineTo(y.x + (y.x - z.x) / d * atEnd, y.y + (y.y - z.y) / d * atEnd);
+        return path;
     }
 
     /** The marriage as a small gold seal on the connector between the partners (or on the seam of glued ones). */

@@ -5,6 +5,7 @@ import static com.bw.jAncestryChart.I18n.tr;
 import com.bw.jAncestryChart.layout.ChartShape;
 import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.Growth;
+import com.bw.jAncestryChart.layout.LabelGeometry;
 import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeMode;
 import com.bw.jAncestryChart.layout.SealStyle;
@@ -33,9 +34,10 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                             double rootLength, double density, boolean fillCrowns, boolean uniformLight,
                             double lightFrom, double crownWidth, double wind, double shading,
                             double bark,
-                            boolean transparent, NameEmphasis emphasis, double givenSize, FontStyle givenStyle,
+                            boolean transparent, boolean layers, NameEmphasis emphasis, double givenSize, FontStyle givenStyle,
                             double surnameSize, FontStyle surnameStyle, double datesSize, FontStyle datesStyle,
-                            SealStyle seal, Locale language, boolean help) {
+                            SealStyle seal, double portraitInset, double cornerRadius, Locale language,
+                            boolean help) {
 
     /** The command-line help in the user's language. */
     public static String usage() {
@@ -49,9 +51,10 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
             Growth.DEFAULT_SWAY, Growth.DEFAULT_IRREGULARITY, Growth.DEFAULT_COLLAR, Growth.DEFAULT_FOLIAGE,
             Growth.DEFAULT_SHOOTS, Growth.DEFAULT_SHOOT_LENGTH, Growth.DEFAULT_ROOT_WIDTH, Growth.DEFAULT_ROOT_LENGTH,
             Growth.DEFAULT_DENSITY, true, true, Growth.DEFAULT_LIGHT_FROM, Growth.DEFAULT_CROWN_WIDTH,
-            Growth.DEFAULT_WIND, TreeRenderer.Options.DEFAULT_SHADING, TreeRenderer.Options.DEFAULT_BARK, false, NameEmphasis.SURNAME,
+            Growth.DEFAULT_WIND, TreeRenderer.Options.DEFAULT_SHADING, TreeRenderer.Options.DEFAULT_BARK, false, false, NameEmphasis.SURNAME,
             TextFont.GIVEN.size(), TextFont.GIVEN.style(), TextFont.SURNAME.size(), TextFont.SURNAME.style(),
-            TextFont.DATES.size(), TextFont.DATES.style(), SealStyle.TWO_LINES, null, false);
+            TextFont.DATES.size(), TextFont.DATES.style(), SealStyle.TWO_LINES, LabelGeometry.PORTRAIT_INSET,
+            TreeRenderer.Options.DEFAULT_CORNER_RADIUS, null, false);
 
     /**
      * Options that only make sense for one run: never kept as settings (in the preferences or in a project).
@@ -192,6 +195,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         double shading = base.shading();
         double bark = base.bark();
         boolean transparent = base.transparent();
+        boolean layers = base.layers();
         NameEmphasis emphasis = base.emphasis();
         double givenSize = base.givenSize();
         FontStyle givenStyle = base.givenStyle();
@@ -200,6 +204,8 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         double datesSize = base.datesSize();
         FontStyle datesStyle = base.datesStyle();
         SealStyle seal = base.seal();
+        double portraitInset = base.portraitInset();
+        double cornerRadius = base.cornerRadius();
         Locale language = base.language();
         boolean help = false;
 
@@ -224,6 +230,7 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                 case "--marriage-line" -> marriageLine = number(value(args, ++i, a), a, 0.5, 8);
                 case "--no-boxes" -> boxes = false;
                 case "--transparent" -> transparent = true;
+                case "--layers" -> layers = true;
                 case "--emphasis" -> emphasis = NameEmphasis.parse(value(args, ++i, a));
                 case "--given-size" -> givenSize = number(value(args, ++i, a), a, TextFont.MIN_SIZE, TextFont.MAX_SIZE);
                 case "--given-style" -> givenStyle = FontStyle.parse(value(args, ++i, a));
@@ -233,6 +240,10 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
                 case "--dates-size" -> datesSize = number(value(args, ++i, a), a, TextFont.MIN_SIZE, TextFont.MAX_SIZE);
                 case "--dates-style" -> datesStyle = FontStyle.parse(value(args, ++i, a));
                 case "--seal" -> seal = SealStyle.parse(value(args, ++i, a));
+                case "--portrait-inset" -> portraitInset = number(value(args, ++i, a), a,
+                        LabelGeometry.MIN_PORTRAIT_INSET, LabelGeometry.MAX_PORTRAIT_INSET);
+                case "--corner-radius" -> cornerRadius = number(value(args, ++i, a), a, 0,
+                        TreeRenderer.Options.MAX_CORNER_RADIUS);
                 case "--lang" -> language = I18n.parseLanguage(value(args, ++i, a));
                 case "--sway" -> sway = number(value(args, ++i, a), a, 0, 1);
                 case "--irregularity" -> irregularity = number(value(args, ++i, a), a, 0, 1);
@@ -276,8 +287,8 @@ public record LaunchOptions(Path file, String root, TreeMode mode, int generatio
         return new LaunchOptions(file, root, mode, generations, opposite, export, scale, width, height, portraits, spacing, marriages,
                 compactFrom, lineStyle, shape, coupleGap, fillBranches, thickness, lineWidth, marriageLine, boxes, sway,
                 irregularity, collar, foliage, shoots, shootLength, rootWidth, rootLength, density, fillCrowns, uniformLight, lightFrom, crownWidth, wind, shading, bark,
-                transparent, emphasis, givenSize, givenStyle, surnameSize, surnameStyle, datesSize, datesStyle, seal,
-                language, help);
+                transparent, layers, emphasis, givenSize, givenStyle, surnameSize, surnameStyle, datesSize, datesStyle, seal,
+                portraitInset, cornerRadius, language, help);
     }
 
     private static String value(String[] args, int index, String option) {

@@ -4,6 +4,7 @@ import static com.bw.jAncestryChart.I18n.tr;
 
 import com.bw.jAncestryChart.LaunchOptions;
 import com.bw.jAncestryChart.Log;
+import com.bw.jAncestryChart.layout.BoxSpacing;
 import com.bw.jAncestryChart.render.PortraitLook;
 
 import java.awt.geom.Rectangle2D;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,7 +39,8 @@ import java.util.zip.ZipOutputStream;
 /**
  * A project file ({@code .jacp}): a ZIP archive with
  * <ul>
- *   <li>{@code project.properties}: the format, whose chart it is, the people removed, the parts and looks of
+ *   <li>{@code project.properties}: the format, whose chart it is, the people removed, the distances chosen for
+ *       single boxes, the parts and looks of
  *       pictures chosen by hand, the view and all settings ({@code setting.<name>}, see
  *       {@link LaunchOptions#settings()});</li>
  *   <li>{@code family.ged}: the GEDCOM data, byte for byte as it was read;</li>
@@ -64,6 +67,7 @@ public final class ProjectFile {
     private static final String SETTING = "setting.";
     private static final Pattern MEDIA_KEY = Pattern.compile("media\\.(\\d+)\\.file");
     private static final Pattern PICTURE_KEY = Pattern.compile("picture\\.(\\d+)\\.entry");
+    private static final Pattern BOX_KEY = Pattern.compile("box\\.(\\d+)\\.person");
 
     private ProjectFile() {
     }
@@ -96,6 +100,14 @@ public final class ProjectFile {
         }
         if (!project.deleted().isEmpty()) {
             m.setProperty("deleted", String.join(",", project.deleted()));
+        }
+        // the distances chosen for single boxes, sorted by person (the same project writes the same file)
+        int k = 0;
+        for (Map.Entry<String, BoxSpacing> e : new TreeMap<>(project.spacings()).entrySet()) {
+            BoxSpacing s = e.getValue();
+            m.setProperty("box." + k + ".person", e.getKey());
+            m.setProperty("box." + k + ".spacing", s.left() + "," + s.gap() + "," + s.right());
+            k++;
         }
         // one entry for each file, however many FILE entries name it; files gone meanwhile are left out
         Map<Path, String> entries = new LinkedHashMap<>();
@@ -251,8 +263,16 @@ public final class ProjectFile {
                     deleted.add(id.trim());
                 }
             }
+            Map<String, BoxSpacing> spacings = new LinkedHashMap<>();
+            for (int k : indices(m, BOX_KEY)) {
+                String person = m.getProperty("box." + k + ".person", "").trim();
+                double[] s = numbers(m.getProperty("box." + k + ".spacing"), 3);
+                if (!person.isEmpty() && s != null) {
+                    spacings.put(person, new BoxSpacing(s[0], s[1], s[2]));
+                }
+            }
             Source source = new Source(m.getProperty("gedcom.name", GEDCOM), null, gedcom, media);
-            return new Project(source, deleted, m.getProperty("root"), settings, pictures, view);
+            return new Project(source, deleted, m.getProperty("root"), settings, pictures, view, spacings);
         } catch (ZipException e) {
             throw new IOException(tr("project.notAProject", fileName), e);
         }

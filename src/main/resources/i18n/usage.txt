@@ -16,6 +16,9 @@ Usage: java -jar jAncestryChart.jar [options] [file.ged | project.jacp]
   --no-portraits        do not draw portraits
   --no-marriages        do not paint marriage seals
   --couple-gap <px>     gap between the wide boxes of a married couple, 0..100
+  --portrait-inset <px> distance of the portrait from the left edge of a wide box,
+                        0..40 (default 8; the box grows or shrinks with it)
+  --corner-radius <px>  radius of the rounded corners of the person boxes, 0..30 (default 11)
                         (default 12; narrow boxes always touch)
   --lines <style>       how parents and children are connected:
                           straight  parents right above their child (default)
@@ -75,6 +78,9 @@ Usage: java -jar jAncestryChart.jar [options] [file.ged | project.jacp]
   --height <px>         height of the exported PNG (overrides --scale; with --width
                         the chart is fitted into that box, keeping its proportions)
   --transparent         export the PNG with a transparent background
+  --layers              export two PNGs beside the one given: NAME-tree.png
+                        (wood, roots, leaves) and NAME-boxes.png (boxes, seals,
+                        lines; transparent)
   --lang <en|de>        language of the window and messages
                         (default: the language of the system)
   -h, --help            show this help

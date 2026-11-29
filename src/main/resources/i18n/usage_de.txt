@@ -16,6 +16,9 @@ Aufruf: java -jar jAncestryChart.jar [Optionen] [datei.ged | projekt.jacp]
   --no-portraits        keine Porträts zeichnen
   --no-marriages        keine Hochzeitssiegel malen
   --couple-gap <px>     Lücke zwischen den breiten Kästen eines Ehepaars, 0..100
+  --portrait-inset <px> Abstand des Bildes vom linken Rand eines breiten Kastens,
+                        0..40 (Standard 8; der Kasten wird mit ihm breiter oder schmaler)
+  --corner-radius <px>  Radius der abgerundeten Ecken der Personenkästen, 0..30 (Standard 11)
                         (Standard 12; schmale Kästen berühren sich immer)
   --lines <stil>        wie Eltern und Kinder verbunden sind:
                           straight  Eltern genau über ihrem Kind (Standard)
@@ -75,6 +78,9 @@ Aufruf: java -jar jAncestryChart.jar [Optionen] [datei.ged | projekt.jacp]
   --height <px>         Höhe des exportierten PNG (ersetzt --scale; mit --width wird
                         die Tafel unter Beibehaltung ihrer Proportionen eingepasst)
   --transparent         das PNG mit durchsichtigem Hintergrund exportieren
+  --layers              zwei PNGs neben dem angegebenen exportieren: NAME-tree.png
+                        (Holz, Wurzeln, Blätter) und NAME-boxes.png (Kästen, Siegel,
+                        Linien; durchsichtig)
   --lang <en|de>        Sprache des Fensters und der Meldungen
                         (Standard: die Sprache des Systems)
   -h, --help            diese Hilfe anzeigen

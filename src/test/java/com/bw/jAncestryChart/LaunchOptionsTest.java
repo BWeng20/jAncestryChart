@@ -170,6 +170,32 @@ class LaunchOptionsTest {
     }
 
     @Test
+    void theCornerRadiusCanBeSet() {
+        assertEquals(11, LaunchOptions.parse(new String[0]).cornerRadius());
+        assertEquals(0, LaunchOptions.parse(new String[] {"--corner-radius", "0"}).cornerRadius());
+        assertEquals("4.0", LaunchOptions.parse(new String[] {"--corner-radius", "4"}).settings().get("cornerRadius"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LaunchOptions.parse(new String[] {"--corner-radius", "31"}));
+    }
+
+    @Test
+    void thePortraitInsetCanBeSet() {
+        assertEquals(8, LaunchOptions.parse(new String[0]).portraitInset());
+        assertEquals(20, LaunchOptions.parse(new String[] {"--portrait-inset", "20"}).portraitInset());
+        assertEquals("20.0", LaunchOptions.parse(new String[] {"--portrait-inset", "20"}).settings().get("portraitInset"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LaunchOptions.parse(new String[] {"--portrait-inset", "50"}));
+    }
+
+    @Test
+    void theTreeAndTheBoxesInTwoFiles() {
+        assertFalse(LaunchOptions.parse(new String[0]).layers());
+        assertTrue(LaunchOptions.parse(new String[] {"--layers"}).layers());
+        assertEquals("true", LaunchOptions.parse(new String[] {"--layers"}).settings().get("layers"),
+                "kept as a setting, like the transparent background");
+    }
+
+    @Test
     void boxesCanBeSwitchedOff() {
         assertTrue(LaunchOptions.parse(new String[0]).boxes());
         assertFalse(LaunchOptions.parse(new String[] {"--no-boxes"}).boxes());

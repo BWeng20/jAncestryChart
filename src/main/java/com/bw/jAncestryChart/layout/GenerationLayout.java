@@ -1,6 +1,7 @@
 package com.bw.jAncestryChart.layout;
 
 import com.bw.jAncestryChart.model.Family;
+import com.bw.jAncestryChart.model.Person;
 
 import java.awt.BasicStroke;
 import java.awt.Shape;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -79,10 +81,13 @@ public final class GenerationLayout {
      * @param shape         trunk lines: generations in straight rows or in half-rings around the root (the
      *                      other line styles always use rows)
      * @param seal          how the marriage seals show the date
+     * @param portraitInset distance of the portrait from the left edge of a wide box, from
+     *                      {@value LabelGeometry#MIN_PORTRAIT_INSET} to {@value LabelGeometry#MAX_PORTRAIT_INSET}
+     *                      (the box grows or shrinks with it)
      */
     public record Settings(boolean portraits, boolean marriages, double spacing, int compactFrom,
                            LineStyle lineStyle, double coupleGap, double thickness, double lineWidth,
-                           Growth growth, ChartShape shape, SealStyle seal) {
+                           Growth growth, ChartShape shape, SealStyle seal, double portraitInset) {
 
         public static final double MIN_SPACING = 0.5;
         public static final double MAX_SPACING = 3;
@@ -106,6 +111,16 @@ public final class GenerationLayout {
             growth = growth == null ? Growth.defaults() : growth;
             shape = shape == null ? ChartShape.STANDARD : shape;
             seal = seal == null ? SealStyle.TWO_LINES : seal;
+            portraitInset = Double.isNaN(portraitInset) ? LabelGeometry.PORTRAIT_INSET
+                    : Math.max(LabelGeometry.MIN_PORTRAIT_INSET, Math.min(LabelGeometry.MAX_PORTRAIT_INSET, portraitInset));
+        }
+
+        /** With the portrait as far from the left edge of its box as usual. */
+        public Settings(boolean portraits, boolean marriages, double spacing, int compactFrom,
+                        LineStyle lineStyle, double coupleGap, double thickness, double lineWidth, Growth growth,
+                        ChartShape shape, SealStyle seal) {
+            this(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape,
+                    seal, Double.NaN);
         }
 
         /** In straight rows. */
@@ -126,47 +141,51 @@ public final class GenerationLayout {
         }
 
         public Settings withPortraits(boolean value) {
-            return new Settings(value, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
+            return new Settings(value, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal, portraitInset);
         }
 
         public Settings withMarriages(boolean value) {
-            return new Settings(portraits, value, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
+            return new Settings(portraits, value, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal, portraitInset);
         }
 
         public Settings withSpacing(double value) {
-            return new Settings(portraits, marriages, value, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
+            return new Settings(portraits, marriages, value, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal, portraitInset);
         }
 
         public Settings withCompactFrom(int value) {
-            return new Settings(portraits, marriages, spacing, value, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal);
+            return new Settings(portraits, marriages, spacing, value, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal, portraitInset);
         }
 
         public Settings withLineStyle(LineStyle value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, value, coupleGap, thickness, lineWidth, growth, shape, seal);
+            return new Settings(portraits, marriages, spacing, compactFrom, value, coupleGap, thickness, lineWidth, growth, shape, seal, portraitInset);
         }
 
         public Settings withCoupleGap(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, value, thickness, lineWidth, growth, shape, seal);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, value, thickness, lineWidth, growth, shape, seal, portraitInset);
         }
 
         public Settings withThickness(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, value, lineWidth, growth, shape, seal);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, value, lineWidth, growth, shape, seal, portraitInset);
         }
 
         public Settings withLineWidth(double value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, value, growth, shape, seal);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, value, growth, shape, seal, portraitInset);
         }
 
         public Settings withGrowth(Growth value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, value, shape, seal);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, value, shape, seal, portraitInset);
         }
 
         public Settings withShape(ChartShape value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, value, seal);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, value, seal, portraitInset);
         }
 
         public Settings withSeal(SealStyle value) {
-            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, value);
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, value, portraitInset);
+        }
+
+        public Settings withPortraitInset(double value) {
+            return new Settings(portraits, marriages, spacing, compactFrom, lineStyle, coupleGap, thickness, lineWidth, growth, shape, seal, value);
         }
     }
 
@@ -239,9 +258,32 @@ public final class GenerationLayout {
     private boolean roots = true;
     /** People whose first partner stands to their left (not to their right); see {@link #innerSides}. */
     private final Set<BranchNode> partnersLeft = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** How wide the text of a person's box is (the widest of its lines); sizes the boxes hanging below. */
+    private Function<Person, LabelGeometry.TextWidth> textWidth = LabelGeometry::textWidth;
+    /** The distances chosen by hand for a person's box, or {@code null} for the usual ones. */
+    private Function<Person, BoxSpacing> spacings = p -> null;
 
     public GenerationLayout(Settings settings) {
         this.settings = Objects.requireNonNull(settings);
+    }
+
+    /**
+     * Measures the text of the boxes with {@code measure} (its names and its dates, in the fonts the renderer draws
+     * with) instead of the usual fonts. Only the boxes hanging below the chart depend on it
+     * ({@link #layout(BranchNode, TreeMode, BranchNode)}).
+     */
+    public GenerationLayout withTextWidth(Function<Person, LabelGeometry.TextWidth> measure) {
+        textWidth = Objects.requireNonNull(measure);
+        return this;
+    }
+
+    /**
+     * Gives the boxes of the people {@code own} knows the distances chosen for them by hand ({@link BoxSpacing}; it
+     * answers {@code null} for the others, which keep the usual ones).
+     */
+    public GenerationLayout withBoxSpacings(Function<Person, BoxSpacing> own) {
+        spacings = Objects.requireNonNull(own);
+        return this;
     }
 
     /**
@@ -268,6 +310,8 @@ public final class GenerationLayout {
                 g.density(), false, g.uniformLight(), g.lightFrom(), g.crownWidth(), 0);
         GenerationLayout other = new GenerationLayout(settings.withShape(ChartShape.STANDARD).withGrowth(bare));
         other.hanging = true;
+        other.textWidth = textWidth;
+        other.spacings = spacings;
         TreeLayout below = other.layout(opposite,
                 mode == TreeMode.ANCESTORS ? TreeMode.DESCENDANTS : TreeMode.ANCESTORS);
         return join(chart, below);
@@ -332,10 +376,13 @@ public final class GenerationLayout {
 
     public TreeLayout layout(BranchNode root, TreeMode mode) {
         LabelGeometry.assignSizes(root, settings.portraits(), settings.compactFrom(),
-                settings.marriages() ? settings.seal().tallest() : 0);
+                settings.marriages() ? settings.seal().tallest() : 0, settings.portraitInset(), spacings);
         partnersLeft.clear();
         if (hanging && mode == TreeMode.DESCENDANTS) {
             innerSides(root);
+        }
+        if (hanging) {
+            fitWidths(root, mode);
         }
         arrange(root, mode);
         Map<BranchNode, Double> sealX = new IdentityHashMap<>();
@@ -752,6 +799,11 @@ public final class GenerationLayout {
 
     private Couple couple(Family family, BranchNode first, BranchNode second, double x) {
         boolean glued = close(family, first, second);
+        if (glued && shiftsSeal(family, first, second)) {
+            // off the right box: up to its left edge if it has a portrait there, otherwise wholly on the left box
+            double end = touchesRight(second) ? second.x - second.width / 2 : first.x + first.width / 2;
+            x = end - sealWidth(family, first) / 2;
+        }
         // close partners: in the middle at the lower edge (of the lower box, if the root is one of them)
         double y = glued ? first.y + Math.min(first.height, second.height) / 2 : first.y;
         return new Couple(family, first, second, x, y, sealWidth(family, first), glued, null, settings.seal());
@@ -784,7 +836,7 @@ public final class GenerationLayout {
         double y = r.y()[g] - r.top()[g] - bracketRise() - (level - 1) * bracketStep();
         double inset = BRACKET_INSET + (level - 1) * BRACKET_STEP / 3;
         if (left && !n.isNarrow() && LabelGeometry.hasPortraitSlot(n, settings.portraits())) {
-            inset += (LabelGeometry.PORTRAIT_INSET + LabelGeometry.PORTRAIT_WIDTH) * LabelGeometry.scale(n);
+            inset += (n.leftMargin + LabelGeometry.PORTRAIT_WIDTH) * LabelGeometry.scale(n);
         }
         double from = left ? n.x - n.width / 2 + inset : n.x + n.width / 2 - inset;
         Path2D.Double bracket = new Path2D.Double();
@@ -1238,6 +1290,74 @@ public final class GenerationLayout {
     }
 
     // ------------------------------------------------------------------ rows
+
+    /**
+     * Below the chart: every wide box (but those of the root person's row, which is the chart's own) as wide as its
+     * own text needs, instead of the fixed width: short names and dates leave no box half empty. Where a partner
+     * stands right beside it, the seal between them may sit on the lower edge: the dates are kept clear of it (a
+     * seal with a date is moved onto the left box, see {@link #shiftsSeal}).
+     */
+    private void fitWidths(BranchNode root, TreeMode mode) {
+        // how far a seal reaches into a box from its left and from its right
+        Map<BranchNode, double[]> seals = new IdentityHashMap<>();
+        List<List<BranchNode>> rows = rows(root);
+        for (List<BranchNode> row : rows) {
+            for (BranchNode n : row) {
+                if (n.isPartner()) {
+                    continue;
+                }
+                // the partners right beside the person (those further out have their seal on a bracket above)
+                for (int i = 0; i < Math.min(2, n.partners.size()); i++) {
+                    BranchNode p = n.partners.get(i);
+                    boolean right = partnerOnRight(n, i);
+                    seal(seals, right ? n : p, right ? p : n, p.partnerFamily());
+                }
+                if (mode == TreeMode.ANCESTORS && n.parentFamily != null && n.outer.size() == 2) {
+                    seal(seals, n.outer.get(0), n.outer.get(1), n.parentFamily);
+                }
+            }
+        }
+        for (List<BranchNode> row : rows.subList(1, rows.size())) {
+            for (BranchNode n : row) {
+                if (!n.narrow) {
+                    double[] reach = seals.getOrDefault(n, new double[2]);
+                    n.width = LabelGeometry.fittedWidth(n, settings.portraits(), textWidth.apply(n.person()),
+                            reach[0], reach[1]);
+                }
+            }
+        }
+    }
+
+    /** Notes how far the seal between {@code left} and {@code right} (if they stand close) reaches into them. */
+    private void seal(Map<BranchNode, double[]> seals, BranchNode left, BranchNode right, Family family) {
+        double width = sealWidth(family, left);
+        boolean shifted = shiftsSeal(family, left, right);
+        double[] l = seals.computeIfAbsent(left, b -> new double[2]);
+        // shifted up to the right box, the seal reaches over the gap between the two boxes into the left one
+        double shiftedReach = touchesRight(right) ? Math.max(0, width - closeGap(left)) : width;
+        l[1] = Math.max(l[1], shifted ? shiftedReach : width / 2);
+        if (!shifted) {
+            double[] r = seals.computeIfAbsent(right, b -> new double[2]);
+            r[0] = Math.max(r[0], width / 2);
+        }
+    }
+
+    /**
+     * Below the chart, a seal with a date between two partners standing close is moved off the right one's box, not
+     * in the middle between them: there it would hide part of the portrait on the right box. If the right box has a
+     * portrait, the seal's right end is at that box's left edge (the seal reaches over the gap between them, see
+     * {@link #touchesRight}); otherwise it sits wholly on the left box, its right end at that box's right edge. A
+     * seal with only the rings stays in the middle, and so do those of the root person, whose row is the chart's own.
+     */
+    private boolean shiftsSeal(Family family, BranchNode left, BranchNode right) {
+        return hanging && family != null && family.marriage() != null && family.marriage().date() != null
+                && !left.isRoot() && !right.isRoot();
+    }
+
+    /** Whether a seal moved off {@code right} goes up to its left edge: it has a portrait there. */
+    private boolean touchesRight(BranchNode right) {
+        return !right.narrow && LabelGeometry.hasPortraitSlot(right, settings.portraits());
+    }
 
     private static List<List<BranchNode>> rows(BranchNode root) {
         List<List<BranchNode>> rows = new ArrayList<>();

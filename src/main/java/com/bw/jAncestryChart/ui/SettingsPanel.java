@@ -6,11 +6,13 @@ import com.bw.jAncestryChart.I18n;
 import com.bw.jAncestryChart.LaunchOptions;
 import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.Growth;
+import com.bw.jAncestryChart.layout.LabelGeometry;
 import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.SealStyle;
 import com.bw.jAncestryChart.render.FontStyle;
 import com.bw.jAncestryChart.render.NameEmphasis;
 import com.bw.jAncestryChart.render.TextFont;
+import com.bw.jAncestryChart.render.TreeRenderer;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -83,6 +85,12 @@ final class SettingsPanel extends JPanel {
             percent(GenerationLayout.Settings.MAX_SPACING));
     private final SpinnerNumberModel compactFrom = new SpinnerNumberModel(4, 1, 100, 1);
     private final SpinnerNumberModel coupleGap = new SpinnerNumberModel(12, 0, 100, 2);
+    /** Distance of the portrait from the left edge of a wide box, in pixels. */
+    private final SpinnerNumberModel portraitInset = new SpinnerNumberModel((int) LabelGeometry.PORTRAIT_INSET,
+            (int) LabelGeometry.MIN_PORTRAIT_INSET, (int) LabelGeometry.MAX_PORTRAIT_INSET, 1);
+    /** Radius of the rounded corners of the person boxes, in pixels. */
+    private final SpinnerNumberModel cornerRadius = new SpinnerNumberModel(
+            (int) TreeRenderer.Options.DEFAULT_CORNER_RADIUS, 0, (int) TreeRenderer.Options.MAX_CORNER_RADIUS, 1);
     // lines
     private final JSlider lineWidth = slider(percent(GenerationLayout.Settings.MIN_LINE_WIDTH / 10),
             percent(GenerationLayout.Settings.MAX_LINE_WIDTH / 10));
@@ -116,7 +124,7 @@ final class SettingsPanel extends JPanel {
     private final Section surface;
 
     /** All captions are as wide as the widest one (in any language), so the controls of all sections line up. */
-    private final int captionWidth = captionWidth("main.spacing", "main.compactFrom", "main.coupleGap",
+    private final int captionWidth = captionWidth("main.spacing", "main.compactFrom", "main.coupleGap", "main.portraitInset", "main.cornerRadius",
             "main.emphasis", "options.givenFont", "options.surnameFont", "options.datesFont", "options.lineWidth", "options.marriageLine", "options.thickness",
             "options.sway", "options.irregularity", "options.collar", "options.foliage", "options.crownWidth", "options.density", "options.wind", "options.lightFrom", "options.shoots",
             "options.shootLength", "options.rootWidth", "options.rootLength", "options.shading", "options.bark");
@@ -151,12 +159,14 @@ final class SettingsPanel extends JPanel {
         content.row(caption(tr("options.surnameFont")), fontControls(surnameSize, surnameStyle),
                 tr("options.font.tip"));
         content.row(caption(tr("options.datesFont")), fontControls(datesSize, datesStyle), tr("options.font.tip"));
+        content.row(caption(tr("main.cornerRadius")), spinner(cornerRadius, onPaint), tr("main.cornerRadius.tip"));
 
         // ------------------------------------------------ arrangement
         Section arrangement = new Section(tr("settings.arrangement"), true);
         arrangement.slider(tr("main.spacing"), spacing, tr("main.spacing.tip"), true, SettingsPanel::percentText);
         arrangement.row(caption(tr("main.compactFrom")), spinner(compactFrom), tr("main.compactFrom.tip"));
         arrangement.row(caption(tr("main.coupleGap")), spinner(coupleGap), tr("main.coupleGap.tip"));
+        arrangement.row(caption(tr("main.portraitInset")), spinner(portraitInset), tr("main.portraitInset.tip"));
 
         // ------------------------------------------------ lines
         Section lines = new Section(tr("options.group.lines"), true);
@@ -258,6 +268,8 @@ final class SettingsPanel extends JPanel {
             spacing.setValue(percent(o.spacing()));
             compactFrom.setValue(o.compactFrom());
             coupleGap.setValue((int) Math.round(o.coupleGap()));
+            portraitInset.setValue((int) Math.round(o.portraitInset()));
+            cornerRadius.setValue((int) Math.round(o.cornerRadius()));
             lineWidth.setValue((int) Math.round(o.lineWidth() * 10));
             marriageLine.setValue((int) Math.round(o.marriageLine() * 10));
             fill.setSelected(o.fillBranches());
@@ -350,6 +362,16 @@ final class SettingsPanel extends JPanel {
 
     double coupleGap() {
         return coupleGap.getNumber().doubleValue();
+    }
+
+    /** Distance of the portrait from the left edge of a wide box, in pixels. */
+    double portraitInset() {
+        return portraitInset.getNumber().doubleValue();
+    }
+
+    /** Radius of the rounded corners of the person boxes, in pixels. */
+    double cornerRadius() {
+        return cornerRadius.getNumber().doubleValue();
     }
 
     /** Width of the straight, bent and curved lines in pixels. */
@@ -459,8 +481,12 @@ final class SettingsPanel extends JPanel {
     }
 
     private JSpinner spinner(SpinnerNumberModel model) {
+        return spinner(model, onLayout);
+    }
+
+    private JSpinner spinner(SpinnerNumberModel model, Runnable listener) {
         JSpinner spinner = new JSpinner(model);
-        model.addChangeListener(e -> changed(onLayout));
+        model.addChangeListener(e -> changed(listener));
         Dimension d = spinner.getPreferredSize();
         spinner.setPreferredSize(new Dimension(64, d.height));
         return spinner;

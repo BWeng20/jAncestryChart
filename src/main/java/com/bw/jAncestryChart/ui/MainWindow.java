@@ -8,10 +8,12 @@ import com.bw.jtools.ui.ShapeMultiResolutionImage;
 
 import com.bw.jAncestryChart.LaunchOptions;
 import com.bw.jAncestryChart.Log;
+import com.bw.jAncestryChart.layout.BoxSpacing;
 import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.ChartShape;
 import com.bw.jAncestryChart.layout.GenerationLayout;
 import com.bw.jAncestryChart.layout.Growth;
+import com.bw.jAncestryChart.layout.LabelGeometry;
 import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeBuilder;
 import com.bw.jAncestryChart.layout.TreeLayout;
@@ -67,6 +69,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * The application window. One tool bar says <i>what</i> is shown (whose chart, which relatives, how many
@@ -83,8 +87,9 @@ public final class MainWindow extends JFrame {
     private final transient PortraitCache portraits = new PortraitCache();
     private final transient TreeRenderer renderer = new TreeRenderer(portraits);
     private final TreeCanvas canvas = new TreeCanvas(renderer);
-    private final SettingsPanel settings = new SettingsPanel(this::rebuild,
-            () -> canvas.setRenderOptions(renderOptions()), this::resetSettings);
+    private final SettingsPanel settings = new SettingsPanel(this::rebuild, this::repaintChart, this::resetSettings);
+    /** The fonts and the emphasis the chart was laid out with ({@link #textLook()}). */
+    private transient List<Object> textLook;
     private final CardLayout cards = new CardLayout();
     private final JPanel center = new JPanel(cards);
     private final StartPanel startPanel;
@@ -129,12 +134,16 @@ public final class MainWindow extends JFrame {
     private transient Source source;
     /** The people removed from the charts, by id, in that order (kept in a project). */
     private final transient List<String> deleted = new ArrayList<>();
+    /** The distances chosen by hand for single boxes, by the id of their person (kept in a project). */
+    private final transient Map<String, BoxSpacing> spacings = new HashMap<>();
     /** The project the chart was read from or last saved to, or {@code null}. */
     private transient Path projectFile;
     /** The view of a project read: shown when its chart has been laid out. */
     private transient Project.View pendingView;
     /** The last choice in the export dialog: a PNG without background. */
     private boolean exportTransparent;
+    /** The last choice in the export dialog: two files, the tree and the boxes. */
+    private boolean exportLayers;
     /** While controls are set from the settings, their listeners keep quiet. */
     private boolean loading;
     /** A chart is being laid out in the background ({@link #startLayout}). */
@@ -307,7 +316,8 @@ public final class MainWindow extends JFrame {
         canvas.setPersonClickHandler(this::setRoot);
         canvas.setPersonMenu(person -> RelativesMenu.create(person, root, this::setRoot,
                 tree != null && tree.persons().size() > 1 ? this::deletePerson : null,
-                settings.portraits() && portraits.get(person.portrait()) != null ? this::adjustPortrait : null));
+                settings.portraits() && portraits.get(person.portrait()) != null ? this::adjustPortrait : null,
+                this::editSpacing));
         canvas.setViewListener(this::updateZoom);
         canvas.addMouseListener(new MouseAdapter() {
             @Override
@@ -600,6 +610,7 @@ public final class MainWindow extends JFrame {
         shape = o.shape();
         updateLineStyle();
         exportTransparent = o.transparent();
+        exportLayers = o.layers();
     }
 
     /** Back to the defaults; whose chart is shown and how many generations stay. */
@@ -627,10 +638,10 @@ public final class MainWindow extends JFrame {
                 settings.compactFrom(), lineStyle(), shape, settings.coupleGap(), settings.fill(),
                 settings.thickness(), settings.lineWidth(), settings.marriageLine(), settings.boxes(), g.sway(),
                 g.irregularity(), g.collar(), g.foliage(), g.shoots(), g.shootLength(), g.rootWidth(),
-                g.rootLength(), g.density(), g.fillCrowns(), g.uniformLight(), g.lightFrom(), g.crownWidth(), g.wind(), settings.shading(), settings.bark(), exportTransparent, settings.emphasis(),
+                g.rootLength(), g.density(), g.fillCrowns(), g.uniformLight(), g.lightFrom(), g.crownWidth(), g.wind(), settings.shading(), settings.bark(), exportTransparent, exportLayers, settings.emphasis(),
                 settings.givenFont().size(), settings.givenFont().style(), settings.surnameFont().size(),
                 settings.surnameFont().style(), settings.datesFont().size(), settings.datesFont().style(),
-                settings.seal(), null, false);
+                settings.seal(), settings.portraitInset(), settings.cornerRadius(), null, false);
     }
 
     private void saveSettings() {
@@ -751,10 +762,12 @@ public final class MainWindow extends JFrame {
                     currentFile = file;
                     source = result.source();
                     deleted.clear();
+                    spacings.clear();
                     projectFile = project != null ? file : null;
                     pendingView = null;
                     if (project != null) {
                         deleted.addAll(project.deleted());
+                        spacings.putAll(project.spacings());
                         applyProject(project);
                     }
                     SavedSettings.addRecentFile(file);
@@ -808,7 +821,7 @@ public final class MainWindow extends JFrame {
         }
         double[] v = canvas.movedView();
         Project project = new Project(source, deleted, root.id(), currentSettings(), Project.pictures(portraits),
-                v == null ? null : new Project.View(v[0], v[1], v[2]));
+                v == null ? null : new Project.View(v[0], v[1], v[2]), spacings);
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         status.setText(tr("status.savingProject", target.getFileName()));
         new SwingWorker<Void, Void>() {
@@ -951,6 +964,28 @@ public final class MainWindow extends JFrame {
         }.execute();
     }
 
+    /**
+     * Lets the distances inside the box of {@code person} be chosen (kept in a project); a box without distances of its
+     * own takes the usual ones.
+     */
+    private void editSpacing(Person person) {
+        TreeLayout layout = canvas.treeLayout();
+        BranchNode node = layout == null ? null : layout.nodes().stream()
+                .filter(n -> n.person().id().equals(person.id())).findFirst().orElse(null);
+        boolean portrait = settings.portraits() && person.portrait() != null;
+        BoxSpacing usual = BoxSpacing.usual(portrait, settings.portraitInset());
+        BoxSpacing current = spacings.getOrDefault(person.id(), node != null ? node.spacing() : usual);
+        BoxSpacingDialog.show(this, person.fullName(), current, usual, portrait).ifPresent(chosen -> {
+            if (chosen.equals(usual)) {
+                spacings.remove(person.id());
+            } else {
+                spacings.put(person.id(), chosen);
+            }
+            status.setText(tr("spacing.done", person.fullName()));
+            rebuild();
+        });
+    }
+
     /** Shows the ancestors or the descendants; the chart shown so far can be gone back to. */
     private void setMode(TreeMode newMode) {
         if (newMode != mode) {
@@ -1070,7 +1105,12 @@ public final class MainWindow extends JFrame {
         int opposite = oppositeModel.getNumber().intValue();
         GenerationLayout.Settings layoutSettings = new GenerationLayout.Settings(settings.portraits(),
                 settings.marriages(), settings.spacing(), settings.compactFrom(), lineStyle(), settings.coupleGap(),
-                settings.thickness(), settings.lineWidth(), settings.growth(), shape, settings.seal());
+                settings.thickness(), settings.lineWidth(), settings.growth(), shape, settings.seal(),
+                settings.portraitInset());
+        // the boxes hanging below are as wide as their text in the fonts set
+        Function<Person, LabelGeometry.TextWidth> textWidth = TreeRenderer.textWidth(renderOptions());
+        Map<String, BoxSpacing> own = Map.copyOf(spacings);
+        textLook = textLook();
         Person person = root;
         TreeMode chartMode = mode;
         canvas.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
@@ -1079,7 +1119,8 @@ public final class MainWindow extends JFrame {
             protected TreeLayout doInBackground() {
                 BranchNode nodes = new TreeBuilder().build(person, chartMode, generations);
                 BranchNode other = new TreeBuilder().buildOpposite(person, chartMode, opposite);
-                return new GenerationLayout(layoutSettings).layout(nodes, chartMode, other);
+                return new GenerationLayout(layoutSettings).withTextWidth(textWidth)
+                        .withBoxSpacings(p -> own.get(p.id())).layout(nodes, chartMode, other);
             }
 
             @Override
@@ -1168,12 +1209,14 @@ public final class MainWindow extends JFrame {
                 largest.width, 100);
         JCheckBox transparent = new JCheckBox(tr("size.transparent"), exportTransparent);
         transparent.setToolTipText(tr("size.transparent.tip"));
+        JCheckBox layers = new JCheckBox(tr("size.layers"), exportLayers);
+        layers.setToolTipText(tr("size.layers.tip"));
 
         JFileChooser chooser = new JFileChooser(currentFile.toAbsolutePath().getParent().toFile());
         chooser.setDialogTitle(tr("export.title"));
         chooser.setFileFilter(new FileNameExtensionFilter(tr("export.filter"), "png"));
         chooser.setSelectedFile(new File(layout.title().replaceAll("[\\\\/:*?\"<>|]", "_") + ".png"));
-        chooser.setAccessory(sizePanel(layout, chartWidth, largest, widthModel, transparent));
+        chooser.setAccessory(sizePanel(layout, chartWidth, largest, widthModel, transparent, layers));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -1181,20 +1224,30 @@ public final class MainWindow extends JFrame {
         if (!target.getFileName().toString().toLowerCase().endsWith(".png")) {
             target = target.resolveSibling(target.getFileName() + ".png");
         }
-        if (Files.exists(target) && JOptionPane.showConfirmDialog(this, tr("export.replace", target.getFileName()),
-                tr("export.replace.title"), JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+        boolean twoFiles = layers.isSelected();
+        // in two layers: the tree and the boxes, each in a file of its own beside the one chosen
+        List<Path> files = twoFiles ? List.of(TreeExporter.treeFile(target), TreeExporter.boxesFile(target))
+                : List.of(target);
+        List<String> existing = files.stream().filter(Files::exists).map(p -> p.getFileName().toString()).toList();
+        if (!existing.isEmpty() && JOptionPane.showConfirmDialog(this,
+                tr("export.replace", String.join(", ", existing)), tr("export.replace.title"),
+                JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
             return;
         }
         exportTransparent = transparent.isSelected();
+        exportLayers = twoFiles;
+        String written = files.stream().map(Path::toString).collect(Collectors.joining(", "));
         double scale = TreeExporter.scaleFor(layout, widthModel.getNumber().intValue(), 0, EXPORT_SCALE);
         Path out = target;
         TreeRenderer.Options renderOptions = renderOptions().withTransparentBackground(exportTransparent);
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        status.setText(tr("status.exporting", out.getFileName()));
+        status.setText(tr("status.exporting", files.stream().map(p -> p.getFileName().toString())
+                .collect(Collectors.joining(", "))));
         new SwingWorker<BufferedImage, Void>() {
             @Override
             protected BufferedImage doInBackground() throws IOException {
-                return TreeExporter.writePng(layout, portraits, scale, renderOptions, out);
+                return twoFiles ? TreeExporter.writeLayers(layout, portraits, scale, renderOptions, out)
+                        : TreeExporter.writePng(layout, portraits, scale, renderOptions, out);
             }
 
             @Override
@@ -1202,7 +1255,7 @@ public final class MainWindow extends JFrame {
                 setCursor(Cursor.getDefaultCursor());
                 try {
                     BufferedImage image = get();
-                    status.setText(tr("status.saved", out, image.getWidth(), image.getHeight()));
+                    status.setText(tr("status.saved", written, image.getWidth(), image.getHeight()));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException e) {
@@ -1216,10 +1269,10 @@ public final class MainWindow extends JFrame {
     /**
      * The size of the PNG beside the file chooser: its width (the height follows from the proportions), at
      * most as wide as an image the renderer can produce ({@link TreeRenderer#maxScale}), and whether its
-     * background is transparent.
+     * background is transparent, and whether the tree and the boxes go to two files.
      */
     private static JComponent sizePanel(TreeLayout layout, double chartWidth, Dimension largest,
-                                        SpinnerNumberModel widthModel, JCheckBox transparent) {
+                                        SpinnerNumberModel widthModel, JCheckBox transparent, JCheckBox layers) {
         JLabel heightLabel = new JLabel();
         Runnable update = () -> heightLabel.setText(tr("unit.px", TreeRenderer.imageSize(layout,
                 widthModel.getNumber().doubleValue() / chartWidth).height));
@@ -1246,15 +1299,34 @@ public final class MainWindow extends JFrame {
         c.gridwidth = 2;
         panel.add(transparent, c);
         c.gridy = 4;
+        panel.add(layers, c);
+        c.gridy = 5;
         c.weighty = 1;
         panel.add(Box.createGlue(), c);
         return panel;
     }
 
+    /**
+     * Draws the chart with the settings changed. The fonts and the emphasis also size the boxes hanging below the
+     * chart: if they changed while such boxes are shown, the chart is laid out again.
+     */
+    private void repaintChart() {
+        canvas.setRenderOptions(renderOptions());
+        if (oppositeModel != null && oppositeModel.getNumber().intValue() > 0 && !textLook().equals(textLook)) {
+            rebuild();
+        }
+    }
+
+    /** What of the settings decides how wide the text of a box is. */
+    private List<Object> textLook() {
+        return List.of(settings.emphasis(), settings.givenFont(), settings.surnameFont(), settings.datesFont());
+    }
+
     private TreeRenderer.Options renderOptions() {
         return new TreeRenderer.Options(settings.portraits(), settings.fill(), settings.boxes(), settings.shading(),
                 settings.bark(), settings.marriageLine(), false, settings.emphasis())
-                .withFonts(settings.givenFont(), settings.surnameFont(), settings.datesFont());
+                .withFonts(settings.givenFont(), settings.surnameFont(), settings.datesFont())
+                .withCornerRadius(settings.cornerRadius());
     }
 
     private void showError(String message) {

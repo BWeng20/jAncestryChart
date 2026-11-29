@@ -1,6 +1,7 @@
 package com.bw.jAncestryChart.project;
 
 import com.bw.jAncestryChart.LaunchOptions;
+import com.bw.jAncestryChart.layout.BoxSpacing;
 import com.bw.jAncestryChart.layout.ChartShape;
 import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeMode;
@@ -153,6 +154,18 @@ class ProjectFileTest {
         read.choosePictures(read.tree(), cache);
         assertEquals(grey, cache.look(ref));
         assertEquals(List.of(new Project.Picture(copy, null, grey)), Project.pictures(cache));
+    }
+
+    @Test
+    void theDistancesOfSingleBoxesAreKept(@TempDir Path dir) throws IOException {
+        Source source = Source.read(family(dir));
+        Map<String, BoxSpacing> spacings = Map.of("I3", new BoxSpacing(0, 12, 30), "I1", new BoxSpacing(20, 9, 9));
+        Path file = dir.resolve("spacing.jacp");
+        ProjectFile.write(new Project(source, List.of(), null, LaunchOptions.DEFAULTS, List.of(), null, spacings), file);
+        assertEquals(spacings, ProjectFile.read(file).spacings());
+        // none chosen: none kept
+        ProjectFile.write(new Project(source, List.of(), null, LaunchOptions.DEFAULTS, List.of(), null), file);
+        assertTrue(ProjectFile.read(file).spacings().isEmpty());
     }
 
     @Test

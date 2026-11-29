@@ -41,6 +41,15 @@ final class RelativesMenu {
      */
     static JPopupMenu create(Person person, Person root, Consumer<Person> choose, Consumer<Person> delete,
                              Consumer<Person> picture) {
+        return create(person, root, choose, delete, picture, null);
+    }
+
+    /**
+     * As above; {@code spacing} (if not {@code null}) is called with the person whose box is to get distances of its
+     * own.
+     */
+    static JPopupMenu create(Person person, Person root, Consumer<Person> choose, Consumer<Person> delete,
+                             Consumer<Person> picture, Consumer<Person> spacing) {
         JPopupMenu menu = new JPopupMenu();
         if (person != root) {
             JMenuItem self = item(tr("relatives.showChart", person.fullName()), person, choose);
@@ -63,7 +72,7 @@ final class RelativesMenu {
             none.setEnabled(false);
             menu.add(none);
         }
-        if (picture != null || delete != null) {
+        if (picture != null || spacing != null || delete != null) {
             menu.addSeparator();
         }
         if (picture != null) {
@@ -71,6 +80,12 @@ final class RelativesMenu {
             adjust.setToolTipText(tr("relatives.portrait.tip"));
             adjust.addActionListener(e -> picture.accept(person));
             menu.add(adjust);
+        }
+        if (spacing != null) {
+            JMenuItem distances = new JMenuItem(tr("relatives.spacing"));
+            distances.setToolTipText(tr("relatives.spacing.tip"));
+            distances.addActionListener(e -> spacing.accept(person));
+            menu.add(distances);
         }
         if (delete != null) {
             JMenuItem remove = new JMenuItem(tr("relatives.delete", person.fullName()));

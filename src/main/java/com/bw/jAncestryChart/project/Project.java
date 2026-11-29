@@ -1,6 +1,7 @@
 package com.bw.jAncestryChart.project;
 
 import com.bw.jAncestryChart.LaunchOptions;
+import com.bw.jAncestryChart.layout.BoxSpacing;
 import com.bw.jAncestryChart.model.FamilyTree;
 import com.bw.jAncestryChart.model.MediaReference;
 import com.bw.jAncestryChart.model.Person;
@@ -19,7 +20,8 @@ import java.util.Set;
 /**
  * Everything a project keeps ({@link ProjectFile}): the people with their pictures ({@link Source}), the people
  * removed from the charts, whose chart it is, all settings (including the mode and the number of generations), the
- * parts of pictures chosen by hand and the view. The chart itself is not kept: it is laid out again from these.
+ * parts of pictures chosen by hand, the distances chosen for single boxes and the view. The chart itself is not kept:
+ * it is laid out again from these.
  *
  * @param source   the GEDCOM data and its pictures
  * @param deleted  the people removed from the charts, by id, in the order they were removed
@@ -27,15 +29,24 @@ import java.util.Set;
  * @param settings all settings ({@link LaunchOptions#settings()}; the file, root and export target are not used)
  * @param pictures the parts of pictures chosen by hand
  * @param view     where the chart was zoomed or moved to, or {@code null} if it was fitted to the window
+ * @param spacings the distances chosen by hand for single boxes, by the id of their person ({@link BoxSpacing};
+ *                 the other boxes keep the usual ones)
  */
 public record Project(Source source, List<String> deleted, String root, LaunchOptions settings,
-                      List<Picture> pictures, View view) {
+                      List<Picture> pictures, View view, Map<String, BoxSpacing> spacings) {
 
     public Project {
         Objects.requireNonNull(source);
         Objects.requireNonNull(settings);
         deleted = List.copyOf(deleted);
         pictures = List.copyOf(pictures);
+        spacings = spacings == null ? Map.of() : Map.copyOf(spacings);
+    }
+
+    /** Without distances chosen for single boxes. */
+    public Project(Source source, List<String> deleted, String root, LaunchOptions settings, List<Picture> pictures,
+                   View view) {
+        this(source, deleted, root, settings, pictures, view, Map.of());
     }
 
     /**

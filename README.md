@@ -31,6 +31,8 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
 | `--no-portraits` | plain name boxes |
 | `--no-marriages` | no marriage seals (couples still stand side by side) |
 | `--couple-gap <0..100>` | gap in pixels between the wide boxes of a married couple (default 12; narrow boxes always touch) |
+| `--portrait-inset <0..40>` | distance in pixels of the portrait from the left edge of a wide box, in the whole chart (default 8; the box grows or shrinks with it, so that its text keeps its room; *Portrait inset* in the settings panel) |
+| `--corner-radius <0..30>` | radius in pixels of the rounded corners of the person boxes (default 11; 0: square corners; *Corner radius* in the settings panel) |
 | `--lines straight\|bent\|curved\|trunk` | how parents and children are connected (default `straight`, see below); `--bent-lines` and `--curved-lines` are short forms |
 | `--export <file.png>`, `--scale <f>` | headless PNG export and its resolution factor |
 | `--layout standard\|fan` | trunk lines: generations in straight rows (default) or in half-rings around the person, like a tree crown (the two Trunk buttons in the toolbar) |
@@ -50,6 +52,7 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
 | `--shading`, `--bark` `<0..1>` | trunk lines: how round the wood is shaded and how strongly bark shows (defaults 0.6, 0.35) |
 | `--width <px>`, `--height <px>` | size of the exported PNG (override `--scale`; both: fitted into that box). At most 50 megapixels and 20000 px per side; larger requests are reduced, with a warning |
 | `--transparent` | export the PNG with a transparent background (*Transparent background* in the export dialog) |
+| `--layers` | export two PNGs instead of one, equally large, to lay one over the other: `NAME-tree.png` with the tree (wood, roots, leaves, shoots) and `NAME-boxes.png` with the boxes, marriage seals and all lines on a transparent background (*Tree and boxes in two files* in the export dialog). In the line styles the lines are in the boxes file, so the tree file stays empty |
 | `--lang en\|de` | language of the window, the messages and the chart titles (default: the system's language; English if there is no translation for it) |
 
 ## Using the window
@@ -64,8 +67,8 @@ java -jar build/libs/jAncestryChart.jar family.ged --root "Anna Becker" --mode d
   (**Ctrl+1**/**Ctrl+2**), the number of generations (**Ctrl+↑**/**Ctrl+↓**), *Below* (how many generations the other
   way hang below the person instead of the roots, see below) and the line style as five
   picture buttons (Straight, Bent, Curved, Trunk in rows, Trunk as a fan chart); on the right zoom out, the zoom factor (click for 100 %),
-  zoom in, fit, PNG export (**Ctrl+E**; the file dialog also asks for the width and whether the background
-  is transparent) and the switch for the settings panel (**F9**).
+  zoom in, fit, PNG export (**Ctrl+E**; the file dialog also asks for the width, whether the background
+  is transparent and whether the tree and the boxes go to two files, see `--layers`) and the switch for the settings panel (**F9**).
 * Menus: *File* (open a GEDCOM file or a project with **Ctrl+O**, *Open recent*, *Save project* **Ctrl+S**,
   *Save project as …* **Ctrl+Shift+S**, export, the warnings found in the file), *View* (zoom,
   settings panel, boxes, portraits and marriage seals on/off) and *Help* (mouse and keyboard, **F1**).
@@ -197,7 +200,10 @@ children goes down through the gap between the two partners, which grows if the 
   chart) or ancestors (in a descendant chart) hang below their box instead of the roots, *n* generations deep.
   They are laid out like a chart of that mode of their own, always in straight rows (also below a fan), with
   partners and seals as there; the person's partners beside them are shown once, as the descendants show
-  them. Below, the blood relatives stand on the inner side of their partners, towards the trunk: the
+  them. The boxes below are each as wide as their own text needs (in the fonts set), so short names and
+  dates leave no box half empty. A seal with a marriage date between two partners standing close sits wholly on the
+  left one's box, so that it hides nothing of the portrait on the right one. Below, the blood relatives stand on
+  the inner side of their partners, towards the trunk: the
   children in the left half (with their descendants) have their partners on their left, those in the right
   half on their right. Their wood hangs down like roots: no crowns, leaves or shoots. It runs on into every
   box to a fork inside it; all boughs of a person (also those to the children of further marriages) leave

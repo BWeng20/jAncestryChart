@@ -43,6 +43,13 @@ public final class BranchNode {
      */
     double bend;
     boolean narrow;
+    /**
+     * Distances inside a wide box (in the box's own, unscaled units; {@link BoxSpacing}): of the portrait (or the
+     * room of the text) from the left edge, between the portrait and the text, of the text from the right edge.
+     */
+    double leftMargin = LabelGeometry.PORTRAIT_INSET;
+    double textGap = LabelGeometry.TEXT_GAP;
+    double rightMargin = LabelGeometry.TEXT_GAP;
     /** Layout scratch: position of this subtree's anchor relative to the anchor of {@link #inner}. */
     double offset;
     /** Layout scratch: extra room before each partner box (index as in {@link #partners}), or null. */
@@ -224,6 +231,16 @@ public final class BranchNode {
 
     public double height() {
         return height;
+    }
+
+    /** Distance of the portrait from the left edge of a wide box (unscaled: the root's box is drawn larger). */
+    public double portraitInset() {
+        return leftMargin;
+    }
+
+    /** The distances inside the wide box ({@link BoxSpacing}; unscaled). */
+    public BoxSpacing spacing() {
+        return new BoxSpacing(leftMargin, textGap, rightMargin);
     }
 
     public Point2D.Double center() {

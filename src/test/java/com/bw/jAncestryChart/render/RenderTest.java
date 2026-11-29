@@ -4,6 +4,7 @@ import com.bw.jAncestryChart.model.MediaReference;
 import com.bw.jAncestryChart.TestData;
 import com.bw.jAncestryChart.layout.BranchNode;
 import com.bw.jAncestryChart.layout.GenerationLayout;
+import com.bw.jAncestryChart.layout.LabelGeometry;
 import com.bw.jAncestryChart.layout.LineStyle;
 import com.bw.jAncestryChart.layout.TreeBuilder;
 import com.bw.jAncestryChart.layout.TreeLayout;
@@ -172,6 +173,162 @@ class RenderTest {
         assertTrue(pixels(withBoxes, 0x4F7396) > 50, "the men's boxes have blue borders");
         assertEquals(0, pixels(treeOnly, 0x4F7396), "no boxes");
         assertTrue(woodPixels(treeOnly) > woodPixels(withBoxes), "the wood behind the boxes shows");
+    }
+
+    @Test
+    void theTreeAndTheBoxesCanBeExportedApart(@TempDir Path dir) throws IOException {
+        BranchNode root = new TreeBuilder().build(TestData.fullPedigree(3).person("I1").orElseThrow(),
+                TreeMode.ANCESTORS, 3);
+        TreeLayout layout = new GenerationLayout(GenerationLayout.Settings.defaults()
+                .withLineStyle(LineStyle.TRUNK)).layout(root, TreeMode.ANCESTORS);
+        TreeRenderer.Options options = new TreeRenderer.Options(true, true, true, 0, 0);
+        Path target = dir.resolve("chart.png");
+        BufferedImage returned = TreeExporter.writeLayers(layout, new PortraitCache(), 1, options, target);
+        assertEquals(dir.resolve("chart-tree.png"), TreeExporter.treeFile(target));
+        assertEquals(dir.resolve("chart-boxes.png"), TreeExporter.boxesFile(target));
+        assertTrue(Files.notExists(target), "only the two layers");
+        BufferedImage tree = ImageIO.read(TreeExporter.treeFile(target).toFile());
+        BufferedImage boxes = ImageIO.read(TreeExporter.boxesFile(target).toFile());
+        BufferedImage whole = new TreeRenderer(new PortraitCache()).renderImage(layout, 1, options);
+        assertEquals(whole.getWidth(), tree.getWidth(), "equally large");
+        assertEquals(whole.getHeight(), tree.getHeight());
+        assertEquals(whole.getWidth(), boxes.getWidth());
+        assertEquals(whole.getHeight(), boxes.getHeight());
+        assertEquals(tree.getWidth(), returned.getWidth());
+
+        assertEquals(0, pixels(tree, 0x4F7396), "no boxes in the tree");
+        assertTrue(woodPixels(tree) > woodPixels(whole), "the wood behind the boxes is there");
+        assertTrue(pixels(boxes, 0x4F7396) > 50, "the men's boxes have blue borders");
+        assertEquals(0, woodPixels(boxes), "no wood with the boxes");
+        assertTrue(boxes.getColorModel().hasAlpha());
+        assertEquals(0, boxes.getRGB(0, 0) >>> 24, "the boxes lie on nothing");
+
+        // laid one over the other, they give the whole chart
+        BufferedImage laid = new BufferedImage(tree.getWidth(), tree.getHeight(), BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = laid.createGraphics();
+        g.drawImage(tree, 0, 0, null);
+        g.drawImage(boxes, 0, 0, null);
+        g.dispose();
+        int differing = 0;
+        for (int y = 0; y < laid.getHeight(); y++) {
+            for (int x = 0; x < laid.getWidth(); x++) {
+                int a = laid.getRGB(x, y);
+                int b = whole.getRGB(x, y);
+                int d = Math.max(Math.abs(((a >> 16) & 0xff) - ((b >> 16) & 0xff)),
+                        Math.max(Math.abs(((a >> 8) & 0xff) - ((b >> 8) & 0xff)), Math.abs((a & 0xff) - (b & 0xff))));
+                if (d > 8) {
+                    differing++;
+                }
+            }
+        }
+        assertTrue(differing < laid.getWidth() * laid.getHeight() / 1000, differing + " pixels differ");
+    }
+
+    @Test
+    void theBoxesBelowAreAsWideAsTheirText() {
+        // I1 with parents I2 and I3; below: children I7 (with I9) and I8, grandchild I10
+        FamilyTree tree = TestData.families("F1: I2 + I3 > I1", "F2: I1 + I6 > I7 I8", "F3: I7 + I9 > I10");
+        com.bw.jAncestryChart.model.Person root = tree.person("I1").orElseThrow();
+        TreeBuilder builder = new TreeBuilder();
+        TreeRenderer.Options options = TreeRenderer.Options.defaults();
+        java.util.function.Function<com.bw.jAncestryChart.model.Person, LabelGeometry.TextWidth> measure =
+                TreeRenderer.textWidth(options);
+        TreeLayout layout = new GenerationLayout(GenerationLayout.Settings.defaults().withLineStyle(LineStyle.TRUNK))
+                .withTextWidth(measure)
+                .layout(builder.build(root, TreeMode.ANCESTORS, 1), TreeMode.ANCESTORS,
+                        builder.buildOpposite(root, TreeMode.ANCESTORS, 2));
+        java.util.Map<String, BranchNode> byId = new java.util.HashMap<>();
+        layout.nodes().forEach(n -> byId.put(n.person().id(), n));
+        for (String id : java.util.List.of("I7", "I8", "I9", "I10")) {
+            BranchNode n = byId.get(id);
+            assertTrue(n.width() < LabelGeometry.WIDTH, id + ": short text, narrower box");
+            LabelGeometry.TextWidth text = measure.apply(n.person());
+            assertTrue(n.width() >= Math.max(text.names(), text.dates()) + LabelGeometry.TEXT_ROOM, id + ": the text fits");
+        }
+        // the dates of I7 and I9 (no portraits: centred) end before the seal between them on their lower edge
+        com.bw.jAncestryChart.layout.Couple seal = layout.couples().stream()
+                .filter(c -> c.glued() && c.first().person().id().matches("I7|I9")).findFirst().orElseThrow();
+        BranchNode left = seal.first();
+        BranchNode right = seal.second();
+        assertTrue(left.x() + measure.apply(left.person()).dates() / 2 <= seal.x() - seal.sealWidth() / 2,
+                "the dates of the left one end before the seal");
+        assertTrue(right.x() - measure.apply(right.person()).dates() / 2 >= seal.x() + seal.sealWidth() / 2,
+                "the dates of the right one start after it");
+        // each box on its own: a longer text makes only its own box wider
+        TreeLayout longer = new GenerationLayout(GenerationLayout.Settings.defaults().withLineStyle(LineStyle.TRUNK))
+                .withTextWidth(p -> new LabelGeometry.TextWidth(p.id().equals("I8") ? 100 : 30, 30))
+                .layout(builder.build(root, TreeMode.ANCESTORS, 1), TreeMode.ANCESTORS,
+                        builder.buildOpposite(root, TreeMode.ANCESTORS, 2));
+        java.util.Map<String, Double> widths = new java.util.HashMap<>();
+        longer.nodes().forEach(n -> widths.put(n.person().id(), n.width()));
+        assertEquals(LabelGeometry.TEXT_ROOM + 106, widths.get("I8"), 1e-9);
+        assertTrue(widths.get("I7") < widths.get("I8") - 40, "I7 keeps its own width: " + widths.get("I7"));
+        assertEquals(widths.get("I7"), widths.get("I9"), 1e-9, "the same text width, the same box");
+        assertEquals(LabelGeometry.WIDTH, byId.get("I2").width(), 1e-9,
+                "the chart's own boxes as they were");
+        for (String a : java.util.List.of("I7", "I8", "I9")) {
+            for (String b : java.util.List.of("I7", "I8", "I9")) {
+                BranchNode m = byId.get(a);
+                BranchNode n = byId.get(b);
+                assertTrue(m == n || Math.abs(m.x() - n.x()) >= (m.width() + n.width()) / 2 - 1e-6,
+                        a + " and " + b + " do not overlap");
+            }
+        }
+        // larger fonts: wider boxes
+        TreeRenderer.Options large = options.withFonts(new TextFont(16, FontStyle.NORMAL),
+                new TextFont(22, FontStyle.BOLD), TextFont.DATES);
+        assertTrue(TreeRenderer.textWidth(large).apply(root).names() > measure.apply(root).names());
+    }
+
+    @Test
+    void theCornersOfTheBoxesAreAsRoundAsSet() {
+        TreeLayout layout = sampleLayout();
+        TreeRenderer renderer = new TreeRenderer(new PortraitCache());
+        TreeRenderer.Options options = TreeRenderer.Options.defaults();
+        assertEquals(TreeRenderer.Options.DEFAULT_CORNER_RADIUS, options.cornerRadius());
+        BranchNode box = layout.nodes().stream().filter(n -> !n.isRoot() && !n.isNarrow()).findFirst().orElseThrow();
+        // a pixel just inside the top left corner: background with round corners, the box with square ones
+        Dimension size = TreeRenderer.imageSize(layout, 1);
+        int x = (int) Math.ceil(box.x() - box.width() / 2 - layout.bounds().getX()) + 1;
+        int y = (int) Math.ceil(box.y() - box.height() / 2 - layout.bounds().getY()) + 1;
+        assertTrue(x >= 0 && y >= 0 && x < size.width && y < size.height);
+        int background = renderer.renderImage(layout, 1, options, TreeRenderer.Layer.TREE).getRGB(x, y);
+        assertEquals(background, renderer.renderImage(layout, 1, options).getRGB(x, y), "rounded off");
+        assertTrue(background != renderer.renderImage(layout, 1, options.withCornerRadius(0)).getRGB(x, y),
+                "a square corner");
+    }
+
+    @Test
+    void aBoxCanHaveDistancesOfItsOwn() {
+        FamilyTree tree = TestData.families("F1: I2 + I3 > I1");
+        com.bw.jAncestryChart.model.Person root = tree.person("I1").orElseThrow();
+        BranchNode nodes = new TreeBuilder().build(root, TreeMode.ANCESTORS, 2);
+        TreeLayout usual = new GenerationLayout(GenerationLayout.Settings.defaults()).layout(nodes, TreeMode.ANCESTORS);
+        com.bw.jAncestryChart.layout.BoxSpacing own = new com.bw.jAncestryChart.layout.BoxSpacing(10, 9, 40);
+        TreeLayout wider = new GenerationLayout(GenerationLayout.Settings.defaults())
+                .withBoxSpacings(p -> p.id().equals("I2") ? own : null)
+                .layout(new TreeBuilder().build(root, TreeMode.ANCESTORS, 2), TreeMode.ANCESTORS);
+        java.util.function.BiFunction<TreeLayout, String, BranchNode> node = (l, id) -> l.nodes().stream()
+                .filter(n -> n.person().id().equals(id)).findFirst().orElseThrow();
+        // no portrait: usually 10 on either side; 30 more on the right makes the box 30 wider
+        assertEquals(node.apply(usual, "I2").width() + 30, node.apply(wider, "I2").width(), 1e-9);
+        assertEquals(own, node.apply(wider, "I2").spacing());
+        assertEquals(node.apply(usual, "I3").width(), node.apply(wider, "I3").width(), 1e-9, "the others as they were");
+        new TreeRenderer(new PortraitCache()).renderImage(wider, 1, TreeRenderer.Options.defaults());
+    }
+
+    @Test
+    void inTheLineStylesTheLinesGoWithTheBoxes() {
+        TreeLayout layout = sampleLayout();
+        TreeRenderer renderer = new TreeRenderer(new PortraitCache());
+        TreeRenderer.Options options = TreeRenderer.Options.defaults();
+        BufferedImage tree = renderer.renderImage(layout, 1, options, TreeRenderer.Layer.TREE);
+        int background = tree.getRGB(0, 0);
+        for (int y = 0; y < tree.getHeight(); y += 2) {
+            for (int x = 0; x < tree.getWidth(); x += 2) {
+                assertEquals(background, tree.getRGB(x, y), "nothing but the background at " + x + "," + y);
+            }
+        }
     }
 
     @Test
