@@ -12,6 +12,18 @@ import java.util.Set;
 public final class TreeBuilder {
 
     /**
+     * The tree the other way from the person: descendants for an ancestor chart, ancestors for a descendant
+     * chart (shown below the chart, see {@link GenerationLayout#layout(BranchNode, TreeMode, BranchNode)}).
+     *
+     * @param mode        the chart's own direction
+     * @param generations how many generations of the other way to include; 0: none ({@code null})
+     */
+    public BranchNode buildOpposite(Person root, TreeMode mode, int generations) {
+        return generations <= 0 ? null
+                : build(root, mode == TreeMode.ANCESTORS ? TreeMode.DESCENDANTS : TreeMode.ANCESTORS, generations);
+    }
+
+    /**
      * @param root           the person the chart is about
      * @param mode           which direction to grow
      * @param maxGenerations how many generations beyond the root to include (0 = root only)

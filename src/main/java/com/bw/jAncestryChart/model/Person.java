@@ -39,6 +39,11 @@ public final class Person {
         this.portrait = portrait;
     }
 
+    /** This person without any family (to be linked anew). */
+    Person copy() {
+        return new Person(id, givenNames, surname, suffix, sex, birth, death, deceased, occupations, portrait);
+    }
+
     /** Identifier without {@code @}, e.g. {@code I5}. */
     public String id() {
         return id;

@@ -15,7 +15,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import java.awt.Dimension;
-import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,7 +23,6 @@ import java.util.HashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RenderTest {
@@ -129,12 +127,8 @@ class RenderTest {
     }
 
     @Test
-    void cropsAndShrinksPortraits() {
+    void shrinksPortraits() {
         BufferedImage big = new BufferedImage(1000, 600, BufferedImage.TYPE_INT_RGB);
-        BufferedImage cropped = PortraitCache.crop(big, new Rectangle(100, 50, 300, -1));
-        assertEquals(300, cropped.getWidth());
-        assertEquals(550, cropped.getHeight());
-        assertSame(big, PortraitCache.crop(big, null));
         BufferedImage small = PortraitCache.shrink(big, 192);
         assertEquals(192, small.getWidth());
         assertEquals(115, small.getHeight());
@@ -145,11 +139,11 @@ class RenderTest {
         Path file = dir.resolve("broken.png");
         Files.writeString(file, "not an image");
         PortraitCache cache = new PortraitCache();
-        assertEquals(null, cache.get(new MediaReference(file, null, null)));
+        assertEquals(null, cache.get(new MediaReference(file, null)));
         assertEquals(null, cache.get(null));
         Path ok = dir.resolve("ok.png");
         ImageIO.write(new BufferedImage(50, 80, BufferedImage.TYPE_INT_RGB), "png", ok.toFile());
-        assertEquals(80, cache.get(new MediaReference(ok, null, null)).getHeight());
+        assertEquals(80, cache.get(new MediaReference(ok, null)).getHeight());
     }
 
     @Test
@@ -174,7 +168,8 @@ class RenderTest {
         TreeRenderer renderer = new TreeRenderer(new PortraitCache());
         BufferedImage withBoxes = renderer.renderImage(layout, 1, new TreeRenderer.Options(true, true, true, 0, 0));
         BufferedImage treeOnly = renderer.renderImage(layout, 1, new TreeRenderer.Options(true, true, false, 0, 0));
-        assertTrue(pixels(withBoxes, 0x4F7396) > 100, "the men's boxes have blue borders");
+        // (only the pixels wholly covered by a border count: leaves behind it change the others)
+        assertTrue(pixels(withBoxes, 0x4F7396) > 50, "the men's boxes have blue borders");
         assertEquals(0, pixels(treeOnly, 0x4F7396), "no boxes");
         assertTrue(woodPixels(treeOnly) > woodPixels(withBoxes), "the wood behind the boxes shows");
     }

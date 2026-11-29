@@ -1,10 +1,15 @@
-Usage: java -jar jAncestryChart.jar [options] [file.ged]
+Usage: java -jar jAncestryChart.jar [options] [file.ged | project.jacp]
 
   file.ged              GEDCOM 7 file to open
+  project.jacp          project to open (saved in the window with File > Save project);
+                        options given win over its settings
   --root <id|name>      person the chart is about, e.g. I5 or "Brigitte Klapper"
                         (default: the person with the most known ancestors)
   --mode <mode>         ancestors (default) or descendants
   --generations <n>     how many generations to show (default 8)
+  --opposite <n>        how many generations the other way hang below the person
+                        instead of the roots: descendants in an ancestor chart,
+                        ancestors in a descendant chart (default 0: none)
   --spacing <0.5..3>    distance between generations and neighbours (default 1)
   --compact-from <n>    narrow upright boxes from generation n on
                         (default 4)
@@ -32,12 +37,27 @@ Usage: java -jar jAncestryChart.jar [options] [file.ged]
   --no-boxes            draw only the tree, without the boxes of the people
   --emphasis <part>     which part of the names is shown large:
                         surname (default) or given
+  --given-size <pt>     given names: size in points, 6..30 (11)
+  --given-style <style> given names: normal, bold, italic or bold-italic (normal)
+  --surname-size <pt>   surname: size in points (15)
+  --surname-style <style>
+                        surname: style (bold)
+  --dates-size <pt>     dates of birth and death: size in points (10.5)
+  --dates-style <style> dates: style (normal)
   --seal <style>        how the marriage seals show the date: two-lines
                         (below the rings, default) or one-line (beside them)
   --sway <0..1>         trunk lines: irregular sideways wave of the branches (0.5)
   --irregularity <0..1> trunk lines: irregular thickness of the branches (0.4)
   --collar <0..1>       trunk lines: swelling where thin boughs leave (0.5)
   --foliage <0..1>      trunk lines: twigs and leaves where the tree ends (0.6)
+  --density <0..1>      trunk lines: how dense the foliage is (0.3; 0: loose)
+  --no-crown-fill       trunk lines: only the leaves on the twigs (to compare)
+  --crown-width <0..1>  trunk lines: how wide the crowns spread, whatever their height
+                        (0.5: as they grow)
+  --wind <0..1>         trunk lines: single leaves blowing about the tree (0: none)
+  --light <0..1>        trunk lines: where the light on the foliage comes from, the same
+                        for the whole chart: 0 left, 0.5 above, 1 right (0.25)
+  --no-uniform-light    trunk lines: light every crown from above (in a fan from outside)
   --shoots <0..1>       trunk lines: how many shoots grow into free space (0.5)
   --shoot-length <0..1> trunk lines: how long the shoots may grow (0.5)
   --root-width <0..1>   trunk lines: how far the roots below the start

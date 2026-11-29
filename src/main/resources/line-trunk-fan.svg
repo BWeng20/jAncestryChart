@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <!-- invisible frame: the icon is sized by its shapes, so this keeps it 20 x 20 -->
+  <rect x="0" y="0" width="20" height="20" fill="none" stroke="none"/>
+  <!-- a fan: the trunk spreads into boughs that reach the ancestors in a half ring around the person -->
+  <path d="M10 15 L10 11.5" fill="none" stroke="#7a5530" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M10 12 C8.5 10.5 5 10.5 3 10 M10 12 C9 9 7.5 7 6.5 5.5 M10 12 C11 9 12.5 7 13.5 5.5 M10 12 C11.5 10.5 15 10.5 17 10"
+        fill="none" stroke="#7a5530" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="3" cy="6.5" r="3" fill="#6f9a3a" stroke="none"/>
+  <circle cx="17" cy="6.5" r="3" fill="#6f9a3a" stroke="none"/>
+  <circle cx="9.8" cy="3.5" r="3" fill="#6f9a3a" stroke="none"/>
+  <rect x="0.5" y="8" width="4" height="4" rx="0.8" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.1"/>
+  <rect x="4.3" y="1.8" width="4" height="4" rx="0.8" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.1"/>
+  <rect x="11.7" y="1.8" width="4" height="4" rx="0.8" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.1"/>
+  <rect x="15.5" y="8" width="4" height="4" rx="0.8" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.1"/>
+  <!-- the person -->
+  <rect x="7" y="14.5" width="6" height="4" rx="1" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.2"/>
+</svg>

@@ -3,6 +3,7 @@ package com.bw.jAncestryChart.model;
 import java.nio.file.Path;
 import java.text.Normalizer;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -121,6 +122,60 @@ public final class FamilyTree {
         }
         seen.remove(person);
         return seen.size();
+    }
+
+    /**
+     * This tree without {@code gone} (only here: the file stays as it is). Everyone else keeps their families, in the
+     * same order; the person's families lose them as a partner or a child. A family left with at most one partner
+     * and no children (a marriage to the person removed) is left out too. The tree is built anew: people and families
+     * are copies, this tree stays as it was (a chart being laid out from it meanwhile is not disturbed).
+     */
+    public FamilyTree without(Person gone) {
+        Map<String, Person> people = new LinkedHashMap<>();
+        for (Person p : persons.values()) {
+            if (p != gone) {
+                people.put(p.id(), p.copy());
+            }
+        }
+        Map<String, Family> kept = new LinkedHashMap<>();
+        for (Family f : families.values()) {
+            Person husband = f.husband == null || f.husband == gone ? null : people.get(f.husband.id());
+            Person wife = f.wife == null || f.wife == gone ? null : people.get(f.wife.id());
+            List<Person> children = new ArrayList<>();
+            for (Person c : f.children) {
+                if (c != gone) {
+                    children.add(people.get(c.id()));
+                }
+            }
+            boolean touched = f.husband == gone || f.wife == gone || f.children.contains(gone);
+            if (touched && children.isEmpty() && (husband == null || wife == null)) {
+                continue;
+            }
+            Family copy = f.copy();
+            copy.husband = husband;
+            copy.wife = wife;
+            copy.children.addAll(children);
+            kept.put(copy.id(), copy);
+        }
+        for (Person p : persons.values()) {
+            Person copy = people.get(p.id());
+            if (copy == null) {
+                continue;
+            }
+            for (Family f : p.familiesAsChild) {
+                Family k = kept.get(f.id());
+                if (k != null) {
+                    copy.familiesAsChild.add(k);
+                }
+            }
+            for (Family f : p.familiesAsSpouse) {
+                Family k = kept.get(f.id());
+                if (k != null) {
+                    copy.familiesAsSpouse.add(k);
+                }
+            }
+        }
+        return new FamilyTree(people, kept, gedcomVersion, sourceProduct, source, warnings);
     }
 
     public String gedcomVersion() {

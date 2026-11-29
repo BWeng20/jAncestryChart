@@ -25,10 +25,22 @@ public final class TreeLayout {
     private Path2D treeShape;
     private final List<Limb> limbs;
     private final List<Leaf> leaves;
+    private final double light;
+    /** Generations of the other way hanging below the root person (see {@link #generationCount()}). */
+    private int generationsBelow;
 
     TreeLayout(BranchNode root, TreeMode mode, List<BranchNode> nodes, List<Couple> couples, List<Path2D> links,
                Rectangle2D bounds, int maxGeneration, boolean marriages, LineStyle lineStyle,
                Supplier<Path2D> treeShape, List<Limb> limbs, List<Leaf> leaves) {
+        this(root, mode, nodes, couples, links, bounds, maxGeneration, marriages, lineStyle, treeShape, limbs, leaves,
+                Math.PI);
+    }
+
+    /** As above; {@code light}: where the light on the wood comes from (see {@link #light()}). */
+    TreeLayout(BranchNode root, TreeMode mode, List<BranchNode> nodes, List<Couple> couples, List<Path2D> links,
+               Rectangle2D bounds, int maxGeneration, boolean marriages, LineStyle lineStyle,
+               Supplier<Path2D> treeShape, List<Limb> limbs, List<Leaf> leaves, double light) {
+        this.light = light;
         this.root = root;
         this.mode = mode;
         this.nodes = List.copyOf(nodes);
@@ -41,6 +53,14 @@ public final class TreeLayout {
         this.treeShapeSource = treeShape;
         this.limbs = List.copyOf(limbs);
         this.leaves = List.copyOf(leaves);
+    }
+
+    /**
+     * Where the light on the wood comes from (radians, screen coordinates: {@code pi} the left, {@code -pi/2}
+     * above): the uniform light of the foliage, or the left.
+     */
+    public double light() {
+        return light;
     }
 
     /** {@code true} if marriage seals are to be painted. */
@@ -112,6 +132,17 @@ public final class TreeLayout {
     /** Highest generation present (0 if only the root is shown). */
     public int maxGeneration() {
         return maxGeneration;
+    }
+
+    /** How many generations are shown: the root's, those beyond it and those of the other way below it. */
+    public int generationCount() {
+        return maxGeneration + 1 + generationsBelow;
+    }
+
+    /** This layout, with {@code count} generations of the other way below the root person. */
+    TreeLayout withGenerationsBelow(int count) {
+        generationsBelow = count;
+        return this;
     }
 
     /** Number of different people shown. */

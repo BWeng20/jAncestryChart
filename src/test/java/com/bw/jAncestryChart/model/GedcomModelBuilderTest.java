@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
-import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -93,7 +92,7 @@ class GedcomModelBuilderTest {
     }
 
     @Test
-    void picksPrimaryPortraitAndCrop(@TempDir Path dir) throws IOException {
+    void picksPrimaryPortrait(@TempDir Path dir) throws IOException {
         Files.createDirectories(dir.resolve("photos"));
         ImageIO.write(new BufferedImage(12, 14, BufferedImage.TYPE_INT_RGB), "png", dir.resolve("photos/karl.png").toFile());
         ImageIO.write(new BufferedImage(5, 5, BufferedImage.TYPE_INT_RGB), "png", dir.resolve("photos/document.png").toFile());
@@ -104,7 +103,6 @@ class GedcomModelBuilderTest {
         MediaReference portrait = loaded.person("I2").orElseThrow().portrait();
         assertNotNull(portrait);
         assertEquals(dir.resolve("photos/karl.png"), portrait.file());
-        assertEquals(new Rectangle(1, 2, 8, 10), portrait.crop());
         assertTrue(loaded.warnings().stream().noneMatch(w -> w.contains("Portrait")), loaded.warnings().toString());
     }
 

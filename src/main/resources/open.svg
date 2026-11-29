@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <!-- invisible frame: the icon is sized by its shapes, so this keeps it 20 x 20 -->
+  <rect x="0" y="0" width="20" height="20" fill="none" stroke="none"/>
+  <!-- an open folder -->
+  <path d="M2.5 15.5 L2.5 4.5 L7.5 4.5 L9 6.5 L15.5 6.5 L15.5 9" fill="none" stroke="#6b4f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M2.5 15.5 L5 9 L18 9 L15.5 15.5 Z" fill="none" stroke="#6b4f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

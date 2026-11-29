@@ -13,7 +13,8 @@ import java.util.function.Consumer;
 
 /**
  * The menu of a person's box (right click): the person's direct relatives &ndash; parents, partners,
- * children and siblings &ndash; to jump to. Choosing one makes that person the one the chart is about.
+ * children and siblings &ndash; to jump to. Choosing one makes that person the one the chart is about. Last, the
+ * person's picture can be moved and scaled in its oval, and the person removed from the charts (not from the file).
  */
 final class RelativesMenu {
 
@@ -26,6 +27,20 @@ final class RelativesMenu {
      * @param choose called with the person chosen
      */
     static JPopupMenu create(Person person, Person root, Consumer<Person> choose) {
+        return create(person, root, choose, null);
+    }
+
+    /** As above; {@code delete} (if not {@code null}) is called with the person to remove from the charts. */
+    static JPopupMenu create(Person person, Person root, Consumer<Person> choose, Consumer<Person> delete) {
+        return create(person, root, choose, delete, null);
+    }
+
+    /**
+     * As above; {@code picture} (if not {@code null}) is called with the person whose picture is to be moved and
+     * scaled in its oval.
+     */
+    static JPopupMenu create(Person person, Person root, Consumer<Person> choose, Consumer<Person> delete,
+                             Consumer<Person> picture) {
         JPopupMenu menu = new JPopupMenu();
         if (person != root) {
             JMenuItem self = item(tr("relatives.showChart", person.fullName()), person, choose);
@@ -47,6 +62,21 @@ final class RelativesMenu {
             JMenuItem none = new JMenuItem(tr("relatives.none"));
             none.setEnabled(false);
             menu.add(none);
+        }
+        if (picture != null || delete != null) {
+            menu.addSeparator();
+        }
+        if (picture != null) {
+            JMenuItem adjust = new JMenuItem(tr("relatives.portrait"));
+            adjust.setToolTipText(tr("relatives.portrait.tip"));
+            adjust.addActionListener(e -> picture.accept(person));
+            menu.add(adjust);
+        }
+        if (delete != null) {
+            JMenuItem remove = new JMenuItem(tr("relatives.delete", person.fullName()));
+            remove.setToolTipText(tr("relatives.delete.tip"));
+            remove.addActionListener(e -> delete.accept(person));
+            menu.add(remove);
         }
         return menu;
     }

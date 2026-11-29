@@ -11,6 +11,7 @@ import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -39,6 +40,10 @@ import java.util.Random;
  * behind it, its leaves show in front). The small shoots follow, on the thinner boughs only, and keep clear of
  * them.
  *
+ * <p><b>In front or behind.</b> Every shoot and branch grows either in front of its bough or behind it (half of
+ * them, decided by its seed, so always the same). One behind is painted before all other wood, with its leaves:
+ * the bough hides it where it passes, foliage and all. One in front shows its foliage over the bough.
+ *
  * <p><b>How they leave the wood.</b> A stem is as thick as its crown needs (about {@value #LOAD_PER_100} px per
  * 100 px of length), but never more than a share of its bough. It starts inside its bough and leaves it at a slant
  * of at most {@value #DEPART_DEGREES}&deg; in the direction the bough grows, then swings out towards its crown; where
@@ -47,8 +52,9 @@ import java.util.Random;
  *
  * <p><b>Growing.</b> Each shoot is a small crown ({@link Crowns#shoot}). It grows as a real one does: from the
  * shortest length ({@value #MIN_LENGTH} px, a big branch {@value #BRANCH_MIN} px) step by step, until one of its
- * twigs or leaves would touch a box, a portrait, a seal, a bud or a line between partners (checked exactly, not
- * on the grid), cross a twig grown before (leaves may overlap, twigs may not) or come back into its own bough
+ * twigs would touch a box, a portrait, a seal, a bud or a line between partners, or one of its leaves a seal or a
+ * line between partners (checked exactly, not on the grid; leaves may lie on a box, which is painted over them),
+ * cross a twig grown before (leaves may overlap, twigs may not) or come back into its own bough
  * &ndash; or until it is as long as it may be. A shoot that does not fit even at its shortest is left out. Its
  * twigs are then marked, so that later shoots keep clear of them. A longer setting only lets a shoot grow on
  * where it has room; one that stopped at something stays as it is. Everything is seeded, so a chart always gets
@@ -79,6 +85,8 @@ final class Shoots {
      * setting allows (always the same share for the same shoot).
      */
     static final double SHORTEST_SHARE = 0.55;
+    /** The share of the shoots and branches growing behind their bough. */
+    static final double BEHIND_SHARE = 0.5;
     /** The most a shoot is turned from leaving its bough straight sideways towards the light. */
     static final double TURN = Math.toRadians(35);
     /**
@@ -226,7 +234,7 @@ final class Shoots {
         List<Limb> behind = new ArrayList<>();
         List<Rectangle2D> bounds = new ArrayList<>();
         for (Limb limb : wood) {
-            if (!limb.inFront() && !own.contains(limb)) {
+            if (!limb.inFront() && !limb.behind() && !own.contains(limb)) {
                 behind.add(limb);
                 bounds.add(limb.outline().getBounds2D());
             }
@@ -242,6 +250,21 @@ final class Shoots {
             placed.add(hidden ? leaf.behindTheWood() : leaf);
         }
         return placed;
+    }
+
+    /** {@code true} if the shoot or branch with this seed grows behind its bough (see {@link #BEHIND_SHARE}). */
+    static boolean behind(long seed) {
+        return new Random(seed * 0x9E3779B97F4A7C15L + 57).nextDouble() < BEHIND_SHARE;
+    }
+
+    /** The wood of a shoot or branch: painted behind the other wood if it grows behind its bough. */
+    private static List<Limb> woodBehindItsBough(long seed, List<Limb> wood) {
+        return behind(seed) ? wood.stream().map(Limb::toBack).toList() : wood;
+    }
+
+    /** The leaves of a shoot or branch: all of them behind the wood if it grows behind its bough. */
+    private static List<Leaf> leavesBehindItsBough(long seed, List<Leaf> leaves) {
+        return behind(seed) ? leaves.stream().map(Leaf::behindTheWood).toList() : leaves;
     }
 
     /** The share of the longest length a shoot or branch may reach (see {@link #SHORTEST_SHARE}). */
@@ -284,6 +307,13 @@ final class Shoots {
     static void grow(double amount, double length, double foliage, Light light, Rectangle2D area,
                      List<BranchNode> boxes, List<Couple> couples, List<Limb> boughs, List<Limb> limbs,
                      List<Leaf> leaves) {
+        grow(amount, length, foliage, light, area, boxes, couples, boughs, limbs, leaves, null);
+    }
+
+    /** As above; {@code leafBoughs} (if not {@code null}) receives the bough every new leaf grows from. */
+    static void grow(double amount, double length, double foliage, Light light, Rectangle2D area,
+                     List<BranchNode> boxes, List<Couple> couples, List<Limb> boughs, List<Limb> limbs,
+                     List<Leaf> leaves, Map<Leaf, Limb> leafBoughs) {
         if (amount <= 0 || boughs.isEmpty()) {
             return;
         }
@@ -308,7 +338,7 @@ final class Shoots {
             }
         }
 
-        branches(amount, length, foliage, light, area, solids, solid, twigGrid, boughs, limbs, leaves);
+        branches(amount, length, foliage, light, area, solids, solid, twigGrid, boughs, limbs, leaves, leafBoughs);
         double maxLength = MAX_LENGTH * (0.3 + 0.7 * length);
         List<Spot> spots = new ArrayList<>();
         double total = 0;
@@ -352,12 +382,24 @@ final class Shoots {
             if (!fits) {
                 continue;
             }
-            limbs.addAll(twigs);
-            leaves.addAll(withTheirTwigs(newLeaves, limbs, twigs));
+            List<Limb> grown = woodBehindItsBough(s.seed(), twigs);
+            limbs.addAll(grown);
+            add(leavesBehindItsBough(s.seed(), withTheirTwigs(newLeaves, limbs, grown)), s.bough(), leaves,
+                    leafBoughs);
             for (Limb twig : twigs) {
                 twigGrid.mark(twig);
             }
             placed.add(s.x(), s.y());
+        }
+    }
+
+    /** Adds the leaves of a shoot or branch grown from {@code bough} (and remembers it, if asked). */
+    private static void add(List<Leaf> grown, Limb bough, List<Leaf> leaves, Map<Leaf, Limb> leafBoughs) {
+        leaves.addAll(grown);
+        if (leafBoughs != null) {
+            for (Leaf leaf : grown) {
+                leafBoughs.put(leaf, bough);
+            }
         }
     }
 
@@ -369,7 +411,7 @@ final class Shoots {
     private static void branches(double amount, double reachSetting, double foliage, Light light, Rectangle2D area,
                                  Solids solids,
                                  Grid solid, Grid twigGrid, List<Limb> boughs, List<Limb> limbs,
-                                 List<Leaf> leaves) {
+                                 List<Leaf> leaves, Map<Leaf, Limb> leafBoughs) {
         // where branches go is measured on what never changes with the foliage (not on the crowns' twigs, which
         // only make a branch smaller when it is grown)
         double maxLength = BRANCH_MAX * (0.3 + 0.7 * reachSetting);
@@ -409,11 +451,12 @@ final class Shoots {
             if (!fits) {
                 continue;
             }
-            limbs.addAll(stems);
-            limbs.addAll(twigs);
             List<Limb> own = new ArrayList<>(stems);
             own.addAll(twigs);
-            leaves.addAll(withTheirTwigs(newLeaves, limbs, own));
+            own = woodBehindItsBough(s.seed(), own);
+            limbs.addAll(own);
+            add(leavesBehindItsBough(s.seed(), withTheirTwigs(newLeaves, limbs, own)), s.bough(), leaves,
+                    leafBoughs);
             for (Limb twig : twigs) {
                 twigGrid.mark(twig);
             }
@@ -540,12 +583,15 @@ final class Shoots {
     /**
      * What shoots must never touch, as exact shapes: the boxes (all but a rim of {@value #BOX_INSET} px at their
      * border), the portraits sticking out of them, the buds of people with more generations, the seals and the
-     * lines between partners standing apart (with {@value #MARGIN} px around them).
+     * lines between partners standing apart (with {@value #MARGIN} px around them). Leaves may lie on a box, its
+     * portrait and its bud (they are painted behind them), not on a seal or a line.
      */
     private static final class Solids {
 
         private final List<Shape> shapes = new ArrayList<>();
         private final List<Rectangle2D> bounds = new ArrayList<>();
+        /** For each shape: part of a box (its portrait, its bud), which leaves may lie on. */
+        private final List<Boolean> ofBox = new ArrayList<>();
 
         Solids(List<BranchNode> boxes, List<Couple> couples) {
             for (BranchNode n : boxes) {
@@ -570,7 +616,7 @@ final class Shoots {
             }
             for (Couple c : couples) {
                 if (c.hasSeal()) {
-                    add(c.sealShape(MARGIN));
+                    add(c.sealShape(MARGIN), false);
                 }
                 if (c.bracket() != null) {
                     addPath(c.bracket());
@@ -582,9 +628,10 @@ final class Shoots {
             }
         }
 
-        private void add(Shape shape) {
+        private void add(Shape shape, boolean box) {
             shapes.add(shape);
             bounds.add(shape.getBounds2D());
+            ofBox.add(box);
         }
 
         /** A shape around the centre of a box, moved (and, in a fan chart, turned and bent) as the box is. */
@@ -592,21 +639,21 @@ final class Shoots {
             if (n.bend() == 0) {
                 add(local, n.toChart());
             } else {
-                add(n.toChart(local));
+                add(n.toChart(local), true);
             }
         }
 
-        /** A shape around the origin, moved (and, in a fan chart, turned) into place. */
+        /** A shape of a box around the origin, moved (and, in a fan chart, turned) into place. */
         private void add(Shape shape, AffineTransform place) {
             boolean turned = place.getShearX() != 0 || place.getShearY() != 0 || place.getScaleX() != 1;
             if (!turned && shape instanceof Rectangle2D r) {
                 add(new Rectangle2D.Double(r.getX() + place.getTranslateX(), r.getY() + place.getTranslateY(),
-                        r.getWidth(), r.getHeight()));
+                        r.getWidth(), r.getHeight()), true);
             } else if (!turned && shape instanceof Ellipse2D e) {
                 add(new Ellipse2D.Double(e.getX() + place.getTranslateX(), e.getY() + place.getTranslateY(),
-                        e.getWidth(), e.getHeight()));
+                        e.getWidth(), e.getHeight()), true);
             } else {
-                add(new Path2D.Double(shape, place));
+                add(new Path2D.Double(shape, place), true);
             }
         }
 
@@ -620,7 +667,7 @@ final class Shoots {
                 if (type == PathIterator.SEG_LINETO) {
                     double pad = 1 + MARGIN;
                     add(new Rectangle2D.Double(Math.min(lx, c[0]) - pad, Math.min(ly, c[1]) - pad,
-                            Math.abs(c[0] - lx) + 2 * pad, Math.abs(c[1] - ly) + 2 * pad));
+                            Math.abs(c[0] - lx) + 2 * pad, Math.abs(c[1] - ly) + 2 * pad), false);
                 }
                 if (type != PathIterator.SEG_CLOSE) {
                     lx = c[0];
@@ -661,9 +708,13 @@ final class Shoots {
             }
             // only what lies near the shoot is looked at
             List<Shape> near = new ArrayList<>();
+            List<Shape> nearForLeaves = new ArrayList<>();          // leaves may lie on boxes
             for (int i = 0; i < shapes.size(); i++) {
                 if (bounds.get(i).intersects(all)) {
                     near.add(shapes.get(i));
+                    if (!ofBox.get(i)) {
+                        nearForLeaves.add(shapes.get(i));
+                    }
                 }
             }
             if (near.isEmpty()) {
@@ -671,7 +722,7 @@ final class Shoots {
             }
             for (Leaf leaf : leaves) {
                 Rectangle2D b = leaf.shape().getBounds2D();
-                for (Shape solid : near) {
+                for (Shape solid : nearForLeaves) {
                     if (solid.intersects(b) && overlaps(leaf.shape(), solid)) {
                         return true;
                     }

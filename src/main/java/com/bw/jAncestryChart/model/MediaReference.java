@@ -1,15 +1,14 @@
 package com.bw.jAncestryChart.model;
 
-import java.awt.Rectangle;
 import java.nio.file.Path;
 
 /**
- * An image file linked to a person.
+ * An image file linked to a person. A GEDCOM 7 {@code CROP} of the link is not kept: programs write wrong ones
+ * (e.g. with width and height swapped, or for another size of the picture), so the part shown is found from the
+ * face instead.
  *
  * @param file  the resolved file on disk
- * @param crop  the GEDCOM 7 {@code CROP} region in pixels ({@code width}/{@code height} &lt;= 0 mean
- *              "to the image edge"), or {@code null}
  * @param title optional title
  */
-public record MediaReference(Path file, Rectangle crop, String title) {
+public record MediaReference(Path file, String title) {
 }

@@ -34,9 +34,17 @@ public final class GedcomReader {
 
     /** Reads and parses a GEDCOM file. */
     public GedcomDocument read(Path file) throws IOException {
+        return read(Files.readAllBytes(file), file);
+    }
+
+    /**
+     * Parses GEDCOM data read already, e.g. from a project; {@code source} is the file it came from (relative media
+     * paths are resolved next to it) or {@code null}.
+     */
+    public GedcomDocument read(byte[] data, Path source) {
         List<String> warnings = new ArrayList<>();
-        String text = decode(Files.readAllBytes(file), warnings);
-        return parse(text, file, warnings);
+        String text = decode(data, warnings);
+        return parse(text, source, warnings);
     }
 
     /** Reads and parses GEDCOM data from a stream; media paths are then resolved against the working directory. */

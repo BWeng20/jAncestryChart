@@ -52,9 +52,13 @@ public final class TreeRenderer {
      *                     to a partner further out), from {@value #MIN_MARRIAGE_LINE} to {@value #MAX_MARRIAGE_LINE}
      * @param transparent  rendered images get no background
      * @param emphasis     which part of the names is shown large and bold
+     * @param given        size and style of the given names (with the given names emphasised: of the surname)
+     * @param surname      size and style of the surname (with the given names emphasised: of the given names)
+     * @param dates        size and style of the dates of birth and death
      */
     public record Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
-                          double marriageLine, boolean transparent, NameEmphasis emphasis) {
+                          double marriageLine, boolean transparent, NameEmphasis emphasis, TextFont given,
+                          TextFont surname, TextFont dates) {
 
         public static final double DEFAULT_SHADING = 0.6;
         public static final double DEFAULT_BARK = 0.35;
@@ -68,6 +72,15 @@ public final class TreeRenderer {
             marriageLine = Double.isNaN(marriageLine) ? DEFAULT_MARRIAGE_LINE
                     : Math.max(MIN_MARRIAGE_LINE, Math.min(MAX_MARRIAGE_LINE, marriageLine));
             emphasis = emphasis == null ? NameEmphasis.SURNAME : emphasis;
+            given = given == null ? TextFont.GIVEN : given;
+            surname = surname == null ? TextFont.SURNAME : surname;
+            dates = dates == null ? TextFont.DATES : dates;
+        }
+
+        /** With the usual fonts. */
+        public Options(boolean portraits, boolean fillBranches, boolean boxes, double shading, double bark,
+                       double marriageLine, boolean transparent, NameEmphasis emphasis) {
+            this(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, emphasis, null, null, null);
         }
 
         /** With the surnames emphasised. */
@@ -93,11 +106,12 @@ public final class TreeRenderer {
 
         public Options withSurface(double shadingValue, double barkValue) {
             return new Options(portraits, fillBranches, boxes, shadingValue, barkValue, marriageLine, transparent,
-                    emphasis);
+                    emphasis, given, surname, dates);
         }
 
         public Options withMarriageLine(double value) {
-            return new Options(portraits, fillBranches, boxes, shading, bark, value, transparent, emphasis);
+            return new Options(portraits, fillBranches, boxes, shading, bark, value, transparent, emphasis, given,
+                    surname, dates);
         }
 
         /**
@@ -105,13 +119,45 @@ public final class TreeRenderer {
          * one's own); the window always shows the background.
          */
         public Options withTransparentBackground(boolean value) {
-            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, value, emphasis);
+            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, value, emphasis, given,
+                    surname, dates);
         }
 
         public Options withNameEmphasis(NameEmphasis value) {
-            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, value);
+            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, value, given,
+                    surname, dates);
+        }
+
+        /** With the given names, the surname and the dates in these sizes and styles. */
+        public Options withFonts(TextFont givenFont, TextFont surnameFont, TextFont datesFont) {
+            return new Options(portraits, fillBranches, boxes, shading, bark, marriageLine, transparent, emphasis,
+                    givenFont, surnameFont, datesFont);
         }
     }
+
+    /**
+     * A picture taller than the oval is shown from near its top: this share of what does not fit is left out above.
+     */
+    static final double PORTRAIT_TOP = 0.3;
+
+    /**
+     * The lines of text in a box: how high the glyphs of a line reach above its baseline and below it, how far the
+     * descenders of a line and the ascenders of the next take, the gap between, and how far the lines stand below the
+     * middle of the box (all as shares of the font size, but the gap and the shift in units). The lines keep this
+     * far from the box's edges; else they are all made smaller.
+     */
+    private static final double ASCENT = 0.75;
+    private static final double DESCENT = 0.25;
+    private static final double LINE_BELOW = 0.35;
+    private static final double LINE_ABOVE = 0.8;
+    private static final double LINE_GAP = 2;
+    private static final double LINE_SHIFT = 2;
+    private static final double TEXT_MARGIN = 4;
+    /** The large name in a narrow box, as a share of its size in a wide box. */
+    private static final float NARROW_LARGE = 14f / 15;
+    /** How small a long large name may be made, as a share of its size (wide and narrow boxes). */
+    private static final float SHRINK_WIDE = 0.8f;
+    private static final float SHRINK_NARROW = 0.75f;
 
     private static final Color BACKGROUND = new Color(0xF7F3EA);
     private static final Color LINK = new Color(0x8A7A66);
@@ -122,6 +168,17 @@ public final class TreeRenderer {
     private static final Color LEAF_LIGHT = new Color(0x93B85A);
     private static final Color LEAF_DARK = new Color(0x4C7A2E);
     private static final Color LEAF_EDGE = new Color(0x3B5E24);
+    /**
+     * The foliage, from its darkest tone to its lightest: muted greens, the shaded layer darker and cooler, the lit
+     * one lighter and warmer (a little yellow), so that the tree frames the chart without competing with it. The
+     * darkest, coolest one is for leaves inside the tree, in its own shadow.
+     */
+    private static final Color[] FOLIAGE = {new Color(0x3F584D), new Color(0x4F6A4A), new Color(0x657F56),
+            new Color(0x7D9762), new Color(0x9AAE70), new Color(0xB8C383)};
+    /** How opaque a leaf of the foliage is (0 to 255): the wood shows through a little. */
+    private static final int FOLIAGE_ALPHA = 232;
+    /** The foliage's edges, darker than its leaves by this share. */
+    private static final double FOLIAGE_EDGE = 0.22;
     /** The shortest leaf (chart units); leaves are left out when even the longest would be tiny. */
     private static final double LEAF_MIN_LENGTH = 6;
     /** Strips across a limb for its shading. */
@@ -186,7 +243,7 @@ public final class TreeRenderer {
             paintCoupleConnector(g, c, (float) options.marriageLine());
         }
         for (BranchNode n : layout.nodes()) {
-            paintLabel(g, n, n == highlighted, options.portraits(), options.emphasis());
+            paintLabel(g, n, n == highlighted, options);
         }
         for (Couple c : layout.couples()) {
             if (c.hasSeal()) {
@@ -206,27 +263,52 @@ public final class TreeRenderer {
      */
     private void paintBranches(Graphics2D g, TreeLayout layout, Options options) {
         boolean fill = options.fillBranches();
+        List<Limb> farBack = new ArrayList<>();
         List<Limb> back = new ArrayList<>();
         List<Limb> front = new ArrayList<>();
         for (Limb limb : layout.limbs()) {
-            (limb.inFront() ? front : back).add(limb);
+            (limb.behind() ? farBack : limb.inFront() ? front : back).add(limb);
         }
-        // the leaves whose twigs pass behind other wood first (the wood hides them, as it hides their twigs),
-        // then the wood, then the twigs of the crowns in front of it (where a crown reaches over a bough, its
-        // twigs show like its leaves), then the other leaves
+        // first what lies behind the wood: the shoots growing behind their bough (their shaded foliage, their
+        // wood and the leaves on their twigs) and the leaves whose twigs pass behind other wood (the wood hides
+        // them, as it hides their twigs); then the shaded foliage of the rest, the lit foliage of the shoots behind
+        // their bough, the wood, the twigs of the crowns in front of it (where a crown reaches over a bough, its
+        // twigs show like its leaves), the leaves on the twigs, the shaded leaves over the wood and the lit
+        // foliage over all of it
+        List<Leaf> shadeBehind = new ArrayList<>();
+        List<Leaf> litBehind = new ArrayList<>();
+        List<Leaf> shade = new ArrayList<>();
+        List<Leaf> over = new ArrayList<>();
+        List<Leaf> lit = new ArrayList<>();
         List<Leaf> behind = new ArrayList<>();
         List<Leaf> inFront = new ArrayList<>();
         for (Leaf leaf : layout.leaves()) {
-            (leaf.behind() ? behind : inFront).add(leaf);
+            switch (leaf.layer()) {
+                case SHADE -> (leaf.behind() ? shadeBehind : shade).add(leaf);
+                case OVER -> (leaf.behind() ? shadeBehind : over).add(leaf);
+                case LIGHT -> (leaf.behind() ? litBehind : lit).add(leaf);
+                default -> (leaf.behind() ? behind : inFront).add(leaf);
+            }
         }
+        double lx = Math.cos(layout.light());
+        double ly = Math.sin(layout.light());
+        paintFoliage(g, shadeBehind, fill);
+        paintWood(g, farBack, options, lx, ly);
         paintLeaves(g, behind, fill);
-        paintWood(g, back, options);
-        paintWood(g, front, options);
+        paintFoliage(g, shade, fill);
+        // the lit foliage of the shoots behind their bough: over the shade of the rest (or it would look dark and
+        // flat there), but under the bough
+        paintFoliage(g, litBehind, fill);
+        paintWood(g, back, options, lx, ly);
+        paintWood(g, front, options, lx, ly);
         paintLeaves(g, inFront, fill);
+        // some of the shade over the wood: the twigs show only here and there
+        paintFoliage(g, over, fill);
+        paintFoliage(g, lit, fill);
     }
 
     /** Outlines, filling, shading and bark of a group of limbs, which together show as one shape. */
-    private static void paintWood(Graphics2D g, List<Limb> limbs, Options options) {
+    private static void paintWood(Graphics2D g, List<Limb> limbs, Options options, double lx, double ly) {
         boolean fill = options.fillBranches();
         g.setStroke(new BasicStroke(fill ? 1.4f : 2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.setColor(BARK);
@@ -247,7 +329,7 @@ public final class TreeRenderer {
         if (fill) {
             double scale = Math.sqrt(Math.abs(g.getTransform().getDeterminant()));
             if (options.shading() > 0) {
-                paintShading(g, limbs, options.shading(), scale);
+                paintShading(g, limbs, options.shading(), scale, lx, ly);
             }
             if (options.bark() > 0) {
                 paintBark(g, limbs, options.bark(), scale);
@@ -284,40 +366,77 @@ public final class TreeRenderer {
     }
 
     /**
-     * Shades the wood round, lit from the left: every upright limb in strips from light (left) to dark (right).
-     * Light from the left falls along a lying limb: it is lit in its middle and darker at both edges, and a
-     * slanting limb lies in between, so the shading changes smoothly where one limb goes on from another at a
-     * different slant. Thin limbs are painted first, so where a bough leaves a thicker one it seems to grow from
+     * A layer of the foliage: plain leaves in a few muted tones, a little transparent, with an edge a little darker
+     * than each leaf (or, without filling, only outlined). Unlike the leaves on the twigs they are painted at every
+     * scale: together they make the crown.
+     */
+    private static void paintFoliage(Graphics2D g, List<Leaf> leaves, boolean fill) {
+        if (leaves.isEmpty()) {
+            return;
+        }
+        double scale = Math.sqrt(Math.abs(g.getTransform().getDeterminant()));
+        boolean edges = !fill || LEAF_MIN_LENGTH * scale >= 3;
+        g.setStroke(new BasicStroke(fill ? 0.35f : 0.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        Color[] tones = new Color[FOLIAGE.length];
+        Color[] rims = new Color[FOLIAGE.length];
+        for (int k = 0; k < tones.length; k++) {
+            Color c = FOLIAGE[k];
+            tones[k] = new Color(c.getRed(), c.getGreen(), c.getBlue(), FOLIAGE_ALPHA);
+            rims[k] = new Color((int) (c.getRed() * (1 - FOLIAGE_EDGE)), (int) (c.getGreen() * (1 - FOLIAGE_EDGE)),
+                    (int) (c.getBlue() * (1 - FOLIAGE_EDGE)), FOLIAGE_ALPHA);
+        }
+        for (Leaf leaf : leaves) {
+            // tone 0 is the lightest
+            int k = (int) Math.round((1 - leaf.tone()) * (tones.length - 1));
+            if (fill) {
+                g.setColor(tones[k]);
+                g.fill(leaf.shape());
+            }
+            if (edges) {
+                g.setColor(fill ? rims[k] : LEAF_EDGE);
+                g.draw(leaf.shape());
+            }
+        }
+    }
+
+    /**
+     * Shades the wood round, lit from the direction {@code (lx, ly)} (towards the light, screen coordinates): a
+     * limb the light falls across in strips from light (the edge facing it) to dark. Light falling along a limb
+     * lights it in its middle and leaves both edges darker, and a slanting limb lies in between, so the shading
+     * changes smoothly where one limb goes on from another at a different slant. (Light from the left lights an
+     * upright limb on its left and falls along a lying one.) Thin limbs are painted first, so where a bough leaves a thicker one it seems to grow from
      * behind it; limbs thinner than about a pixel are left out.
      */
-    private static void paintShading(Graphics2D g, List<Limb> limbs, double amount, double scale) {
+    private static void paintShading(Graphics2D g, List<Limb> limbs, double amount, double scale, double lx,
+                                     double ly) {
         List<Limb> thinFirst = new ArrayList<>(limbs);
         thinFirst.sort(java.util.Comparator.comparingDouble(Limb::maxHalfWidth));
-        Color[][] colours = new Color[SHADING_STEPS + 1][];
+        Color[][] colours = new Color[2 * SHADING_STEPS + 1][];
         for (Limb limb : thinFirst) {
             if (limb.maxHalfWidth() * scale < 1.2) {
                 continue;
             }
-            int step = (int) Math.round(limb.upright() * SHADING_STEPS);
-            if (colours[step] == null) {
-                colours[step] = shades((double) step / SHADING_STEPS, amount);
+            int step = (int) Math.round(Math.max(-1, Math.min(1, limb.across(lx, ly))) * SHADING_STEPS);
+            if (colours[step + SHADING_STEPS] == null) {
+                colours[step + SHADING_STEPS] = shades((double) step / SHADING_STEPS, amount);
             }
             Path2D[] bands = limb.bands(SHADING_BANDS);
             for (int k = 0; k < SHADING_BANDS; k++) {
-                g.setColor(colours[step][k]);
+                g.setColor(colours[step + SHADING_STEPS][k]);
                 g.fill(bands[k]);
             }
         }
     }
 
-    /** The colours of the strips across a limb that stands {@code upright} (see {@link Limb#upright()}). */
-    private static Color[] shades(double upright, double amount) {
+    /** The colours of the strips across a limb the light falls on as {@code across} says (see {@link Limb#across}). */
+    private static Color[] shades(double across, double amount) {
         Color[] colours = new Color[SHADING_BANDS];
+        double share = Math.abs(across);
         for (int k = 0; k < SHADING_BANDS; k++) {
             double centre = -1 + (2.0 * k + 1) / SHADING_BANDS;          // -1 left edge, 1 right edge
-            double sideways = -Math.sin(centre * Math.PI / 2);             // upright: lit left, in shadow right
-            double along = 1.1 * Math.cos(centre * Math.PI / 2) - 0.6;    // lying: lit in the middle
-            double light = upright * sideways + (1 - upright) * along;    // 1 lit, -1 in shadow
+            double sideways = Math.signum(across) * Math.sin(centre * Math.PI / 2);  // lit on the edge facing it
+            double along = 1.1 * Math.cos(centre * Math.PI / 2) - 0.6;    // light along it: lit in the middle
+            double light = share * sideways + (1 - share) * along;        // 1 lit, -1 in shadow
             colours[k] = light >= 0 ? mix(WOOD, WOOD_LIGHT, light * amount)
                     : mix(WOOD, WOOD_DARK, -light * amount);
         }
@@ -402,8 +521,9 @@ public final class TreeRenderer {
 
     // ------------------------------------------------------------------ boxes
 
-    private void paintLabel(Graphics2D g, BranchNode node, boolean highlighted, boolean showPortraits,
-                            NameEmphasis emphasis) {
+    private void paintLabel(Graphics2D g, BranchNode node, boolean highlighted, Options options) {
+        boolean showPortraits = options.portraits();
+        NameEmphasis emphasis = options.emphasis();
         Person person = node.person();
         Graphics2D g2 = (Graphics2D) g.create();
         try {
@@ -438,7 +558,7 @@ public final class TreeRenderer {
             Color frame = root ? GOLD : accent;
             if (node.isNarrow()) {
                 // on the left half of a fan the text would stand on its head: there it reads downwards
-                paintNarrowContent(g2, person, w, top, slot, frame, node.angle() < 0, emphasis);
+                paintNarrowContent(g2, person, w, top, slot, frame, node.angle() < 0, options);
                 if (node.isTruncated()) {
                     paintBud(g2, top - (slot ? LabelGeometry.PORTRAIT_OUT : 0));
                 }
@@ -457,18 +577,31 @@ public final class TreeRenderer {
                 textMax = w / 2 - 9 - textX;
                 centered = false;
             }
-            if (emphasis == NameEmphasis.GIVEN && !person.givenNames().isBlank()) {
-                // the given names large on top (made smaller where they are long), the surname small below
-                String given = person.givenNames();
-                text(g2, given, shrunk(g2, fonts.surname, given, textMax, 12f), INK, textX, top + 23, textMax,
-                        centered, bend);
-                text(g2, person.surname(), fonts.given, MUTED, textX, top + 37, textMax, centered, bend);
+            // the given names, the surname and the dates in the fonts set (with the given names emphasised the two
+            // names swap theirs: the given names large, made smaller where they are long), as far apart as their
+            // sizes ask, together in the middle of the box (all smaller if they would not fit)
+            boolean givenLarge = emphasis == NameEmphasis.GIVEN && !person.givenNames().isBlank();
+            Font givenFont = options.given().of(fonts.given);
+            Font surnameFont = options.surname().of(fonts.surname);
+            Font namesFont = givenLarge ? surnameFont : givenFont;
+            Font familyFont = givenLarge ? givenFont : surnameFont;
+            Font datesFont = options.dates().of(fonts.years);
+            double[] lines = lines(top, h, namesFont, familyFont, datesFont);
+            double fit = lines[3];
+            namesFont = scaled(namesFont, fit);
+            familyFont = scaled(familyFont, fit);
+            datesFont = scaled(datesFont, fit);
+            String given = person.givenNames();
+            if (givenLarge) {
+                text(g2, given, shrunk(g2, namesFont, given, textMax, SHRINK_WIDE * namesFont.getSize2D()), INK,
+                        textX, lines[0], textMax, centered, bend);
+                text(g2, person.surname(), familyFont, MUTED, textX, lines[1], textMax, centered, bend);
             } else {
-                text(g2, person.givenNames(), fonts.given, MUTED, textX, top + 18, textMax, centered, bend);
-                text(g2, person.surname().isEmpty() && person.givenNames().isEmpty() ? person.fullName()
-                        : person.surname(), fonts.surname, INK, textX, top + 35, textMax, centered, bend);
+                text(g2, given, namesFont, MUTED, textX, lines[0], textMax, centered, bend);
+                text(g2, person.surname().isEmpty() && given.isEmpty() ? person.fullName() : person.surname(),
+                        familyFont, INK, textX, lines[1], textMax, centered, bend);
             }
-            text(g2, person.lifeSpan(), fonts.years, MUTED, textX, top + 50, textMax, centered, bend);
+            text(g2, person.lifeSpan(), datesFont, MUTED, textX, lines[2], textMax, centered, bend);
 
             if (node.isTruncated()) {
                 double out = slot ? LabelGeometry.PORTRAIT_OUT : 0;
@@ -487,7 +620,7 @@ public final class TreeRenderer {
      * @param downwards the text reads from top to bottom (otherwise from bottom to top)
      */
     private void paintNarrowContent(Graphics2D g, Person person, double w, double top, boolean slot, Color frame,
-                                    boolean downwards, NameEmphasis emphasis) {
+                                    boolean downwards, Options options) {
         double textTop = top;
         if (slot) {
             paintPortrait(g, person, new Ellipse2D.Double(-LabelGeometry.PORTRAIT_WIDTH / 2,
@@ -497,33 +630,84 @@ public final class TreeRenderer {
         }
         // the text is rotated by 90 degrees (reads bottom to top); each line becomes a column
         double max = LabelGeometry.NARROW_TEXT - 14;
-        boolean givenLarge = emphasis == NameEmphasis.GIVEN && !person.givenNames().isBlank();
-        Font large = fonts.surname.deriveFont(14f);
-        List<String> given = wrap(g, person.givenNames(), givenLarge ? large : fonts.given, max, 2);
+        boolean givenLarge = options.emphasis() == NameEmphasis.GIVEN && !person.givenNames().isBlank();
+        Font givenFont = options.given().of(fonts.given);
+        // the large name a little smaller than in a wide box: the narrow box has less room
+        Font large = options.surname().of(fonts.surname);
+        large = large.deriveFont(large.getSize2D() * NARROW_LARGE);
+        Font namesFont = givenLarge ? large : givenFont;
+        Font familyFont = givenLarge ? givenFont : large;
+        Font datesFont = options.dates().of(fonts.years);
+        List<String> given = wrap(g, person.givenNames(), namesFont, max, 2);
         String surname = person.surname().isEmpty() && person.givenNames().isEmpty()
                 ? person.fullName() : person.surname();
-        double step = 16;
-        int columns = given.size() + 2;
-        // the first line is the leftmost column when reading upwards, the rightmost when reading downwards;
-        // + half a text height: the baseline lies beside the glyphs
+        // the columns: the lines of the given names, the surname, the dates; as far apart as their sizes ask, across
+        // the box (all smaller if they would not fit)
+        Font[] columns = new Font[given.size() + 2];
+        for (int i = 0; i < given.size(); i++) {
+            columns[i] = namesFont;
+        }
+        columns[given.size()] = familyFont;
+        columns[given.size() + 1] = datesFont;
+        double[] at = lines(-LabelGeometry.NARROW_WIDTH / 2, LabelGeometry.NARROW_WIDTH, columns);
+        double fit = at[columns.length];
+        namesFont = scaled(namesFont, fit);
+        familyFont = scaled(familyFont, fit);
+        datesFont = scaled(datesFont, fit);
+        // the first line is the leftmost column when reading upwards, the rightmost when reading downwards
         double way = downwards ? -1 : 1;
-        double x = way * (-step * (columns - 1) / 2 + 4.5);
         double middle = textTop + LabelGeometry.NARROW_TEXT / 2;
-        for (String line : given) {
+        for (int i = 0; i < given.size(); i++) {
+            String line = given.get(i);
             if (givenLarge) {
-                rotatedText(g, line, shrunk(g, large, line, max, 10.5f), INK, x, middle, max, downwards);
+                rotatedText(g, line, shrunk(g, namesFont, line, max, SHRINK_NARROW * namesFont.getSize2D()), INK,
+                        way * at[i], middle, max, downwards);
             } else {
-                rotatedText(g, line, fonts.given, MUTED, x, middle, max, downwards);
+                rotatedText(g, line, namesFont, MUTED, way * at[i], middle, max, downwards);
             }
-            x += way * step;
         }
+        double x = way * at[given.size()];
         if (givenLarge) {
-            rotatedText(g, surname, fonts.given, MUTED, x, middle, max, downwards);
+            rotatedText(g, surname, familyFont, MUTED, x, middle, max, downwards);
         } else {
-            rotatedText(g, surname, shrunk(g, large, surname, max, 10.5f), INK, x, middle, max, downwards);
+            rotatedText(g, surname, shrunk(g, familyFont, surname, max, SHRINK_NARROW * familyFont.getSize2D()), INK,
+                    x, middle, max, downwards);
         }
-        x += way * step;
-        rotatedText(g, person.lifeSpan(), fonts.years, MUTED, x, middle, max, downwards);
+        rotatedText(g, person.lifeSpan(), datesFont, MUTED, way * at[given.size() + 1], middle, max, downwards);
+    }
+
+    /**
+     * Where lines of text in these fonts stand, one below the other, together in the middle of the room from
+     * {@code from} on, {@code room} high (a little below the middle, as the eye expects; across a narrow box the
+     * lines are columns): their baselines, and last the factor all sizes are scaled by so that the lines fit in
+     * (1 if they do).
+     */
+    static double[] lines(double from, double room, Font... fonts) {
+        int n = fonts.length;
+        double block = ASCENT * fonts[0].getSize2D() + DESCENT * fonts[n - 1].getSize2D();
+        for (int i = 1; i < n; i++) {
+            block += step(fonts[i - 1], fonts[i]);
+        }
+        double fit = Math.min(1, (room - 2 * TEXT_MARGIN) / block);
+        double slack = room - block * fit;
+        double[] at = new double[n + 1];
+        double y = from + slack / 2 + Math.min(LINE_SHIFT, slack / 4) + ASCENT * fonts[0].getSize2D() * fit;
+        at[0] = y;
+        for (int i = 1; i < n; i++) {
+            y += step(fonts[i - 1], fonts[i]) * fit;
+            at[i] = y;
+        }
+        at[n] = fit;
+        return at;
+    }
+
+    /** From the baseline of a line in {@code above} to that of the next line, in {@code below}. */
+    private static double step(Font above, Font below) {
+        return LINE_BELOW * above.getSize2D() + LINE_ABOVE * below.getSize2D() + LINE_GAP;
+    }
+
+    private static Font scaled(Font font, double factor) {
+        return factor == 1 ? font : font.deriveFont((float) (font.getSize2D() * factor));
     }
 
     /**
@@ -611,7 +795,7 @@ public final class TreeRenderer {
             double s = Math.max(dw / image.getWidth(), dh / image.getHeight());
             AffineTransform at = new AffineTransform();
             at.translate(oval.getX() + (dw - image.getWidth() * s) / 2,
-                    oval.getY() + (dh - image.getHeight() * s) * 0.3);
+                    oval.getY() + (dh - image.getHeight() * s) * PORTRAIT_TOP);
             at.scale(s, s);
             g.drawImage(image, at, null);
             g.setClip(clip);

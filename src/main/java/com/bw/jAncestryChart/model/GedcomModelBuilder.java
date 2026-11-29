@@ -6,7 +6,6 @@ import com.bw.jAncestryChart.gedcom.GedcomDate;
 import com.bw.jAncestryChart.gedcom.GedcomDocument;
 import com.bw.jAncestryChart.gedcom.GedcomNode;
 
-import java.awt.Rectangle;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -15,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /** Builds the {@link FamilyTree} model from a parsed {@link GedcomDocument}. */
 public final class GedcomModelBuilder {
@@ -22,8 +22,16 @@ public final class GedcomModelBuilder {
     private static final Set<String> IMAGE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff");
 
     public FamilyTree build(GedcomDocument doc) {
+        Path baseDir = baseDir(doc);
+        return build(doc, value -> MediaPaths.resolve(value, baseDir));
+    }
+
+    /**
+     * The people and families of {@code doc}; {@code media} finds the file a {@code FILE} entry names (e.g. the copy
+     * in a project instead of the file on disk).
+     */
+    public FamilyTree build(GedcomDocument doc, Function<String, Optional<Path>> media) {
         List<String> warnings = new ArrayList<>(doc.warnings());
-        Path baseDir = doc.source() == null ? null : doc.source().toAbsolutePath().getParent();
         boolean primaryMarkersUsed = usesPrimaryMarkers(doc);
 
         Map<String, Person> persons = new LinkedHashMap<>();
@@ -32,7 +40,7 @@ public final class GedcomModelBuilder {
                 warnings.add(tr("warn.recordWithoutId", String.valueOf(indi.lineNumber()), "INDI"));
                 continue;
             }
-            persons.put(indi.xref(), readPerson(indi, doc, baseDir, primaryMarkersUsed, warnings));
+            persons.put(indi.xref(), readPerson(indi, doc, media, primaryMarkersUsed, warnings));
         }
 
         Map<String, Family> families = new LinkedHashMap<>();
@@ -79,8 +87,8 @@ public final class GedcomModelBuilder {
         return new FamilyTree(persons, families, doc.version(), doc.sourceProduct(), doc.source(), warnings);
     }
 
-    private Person readPerson(GedcomNode indi, GedcomDocument doc, Path baseDir, boolean onlyPrimary,
-                              List<String> warnings) {
+    private Person readPerson(GedcomNode indi, GedcomDocument doc, Function<String, Optional<Path>> media,
+                              boolean onlyPrimary, List<String> warnings) {
         String[] name = parseName(indi.child("NAME"));
         List<String> occupations = new ArrayList<>();
         for (GedcomNode occu : indi.children("OCCU")) {
@@ -89,7 +97,7 @@ public final class GedcomModelBuilder {
             }
         }
         boolean deceased = indi.has("DEAT") || indi.has("BURI") || indi.has("CREM");
-        MediaReference portrait = choosePortrait(indi, doc, baseDir, onlyPrimary,
+        MediaReference portrait = choosePortrait(indi, doc, media, onlyPrimary,
                 Person.formatName(name[0], name[1], name[2]), warnings);
         return new Person(indi.xref(), name[0], name[1], name[2],
                 Sex.fromGedcom(indi.childValue("SEX")),
@@ -179,7 +187,8 @@ public final class GedcomModelBuilder {
 
     // ---------------------------------------------------------------- portraits
 
-    private static MediaReference choosePortrait(GedcomNode indi, GedcomDocument doc, Path baseDir,
+    private static MediaReference choosePortrait(GedcomNode indi, GedcomDocument doc,
+                                                 Function<String, Optional<Path>> media,
                                                  boolean onlyPrimary, String personName, List<String> warnings) {
         for (GedcomNode link : indi.children("OBJE")) {
             GedcomNode record = link.pointer() != null ? doc.record(link.pointer()) : (link.isPointer() ? null : link);
@@ -193,16 +202,47 @@ public final class GedcomModelBuilder {
                 if (!looksLikeImage(file.value(), file.childValue("FORM"))) {
                     continue;
                 }
-                Optional<Path> path = MediaPaths.resolve(file.value(), baseDir);
+                Optional<Path> path = file.value() == null ? Optional.empty() : media.apply(file.value());
                 if (path.isEmpty()) {
                     warnings.add(tr("warn.portraitMissing", personName, file.value()));
                     continue;
                 }
                 String title = file.childValue("TITL") != null ? file.childValue("TITL") : record.childValue("TITL");
-                return new MediaReference(path.get(), parseCrop(link.child("CROP")), title);
+                // the CROP of the link is ignored on purpose: programs write wrong ones (e.g. with width and
+                // height swapped, or for another size of the picture); the part shown is found from the face
+                return new MediaReference(path.get(), title);
             }
         }
         return null;
+    }
+
+    private static Path baseDir(GedcomDocument doc) {
+        return doc.source() == null ? null : doc.source().toAbsolutePath().getParent();
+    }
+
+    /**
+     * Every picture the document names (the {@code FILE} entries of its media that are images), with the file each
+     * is found in, in the order of the document; pictures not found are left out. Several entries may name the same
+     * file.
+     */
+    public static Map<String, Path> images(GedcomDocument doc) {
+        Path baseDir = baseDir(doc);
+        Map<String, Path> images = new LinkedHashMap<>();
+        for (GedcomNode record : doc.records()) {
+            collectImages(record, baseDir, images);
+        }
+        return images;
+    }
+
+    private static void collectImages(GedcomNode node, Path baseDir, Map<String, Path> images) {
+        for (GedcomNode child : node.children()) {
+            if (child.tag().equals("FILE") && node.tag().equals("OBJE") && child.value() != null
+                    && !images.containsKey(child.value())
+                    && looksLikeImage(child.value(), child.childValue("FORM"))) {
+                MediaPaths.resolve(child.value(), baseDir).ifPresent(p -> images.put(child.value(), p));
+            }
+            collectImages(child, baseDir, images);
+        }
     }
 
     /** If any link is marked as primary image, only marked images are used as portraits. */
@@ -243,25 +283,5 @@ public final class GedcomModelBuilder {
         }
         int dot = file.lastIndexOf('.');
         return dot >= 0 && IMAGE_EXTENSIONS.contains(file.substring(dot + 1).trim().toLowerCase(Locale.ROOT));
-    }
-
-    /** GEDCOM 7 {@code CROP} with {@code TOP}, {@code LEFT}, {@code HEIGHT}, {@code WIDTH} in pixels. */
-    static Rectangle parseCrop(GedcomNode crop) {
-        if (crop == null) {
-            return null;
-        }
-        return new Rectangle(intValue(crop.childValue("LEFT"), 0), intValue(crop.childValue("TOP"), 0),
-                intValue(crop.childValue("WIDTH"), -1), intValue(crop.childValue("HEIGHT"), -1));
-    }
-
-    private static int intValue(String s, int fallback) {
-        if (s == null) {
-            return fallback;
-        }
-        try {
-            return (int) Math.round(Double.parseDouble(s.trim()));
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
     }
 }

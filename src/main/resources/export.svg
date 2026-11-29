@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <!-- invisible frame: the icon is sized by its shapes, so this keeps it 20 x 20 -->
+  <rect x="0" y="0" width="20" height="20" fill="none" stroke="none"/>
+  <!-- an arrow down into a tray: save the picture -->
+  <path d="M10 2.5 L10 12" fill="none" stroke="#6b4f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M6 8.5 L10 12.5 L14 8.5" fill="none" stroke="#6b4f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M3 12.5 L3 16.5 L17 16.5 L17 12.5" fill="none" stroke="#6b4f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

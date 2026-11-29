@@ -20,6 +20,11 @@ public final class Family {
         this.divorced = divorced;
     }
 
+    /** This family without its members (to be linked anew). */
+    Family copy() {
+        return new Family(id, marriage, divorced);
+    }
+
     public String id() {
         return id;
     }

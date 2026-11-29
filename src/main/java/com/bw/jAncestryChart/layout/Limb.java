@@ -21,6 +21,9 @@ public final class Limb {
     private final double[] ny;
     private final long seed;
     private final boolean front;
+    private final boolean back;
+    /** A twig grown into the gaps of the crown ({@link Canopy}). */
+    private boolean filler;
     private final double side;
     /**
      * The last point whose part of the limb is shaded; -1: all. A stem whose twigs go on from its end leaves its
@@ -47,7 +50,17 @@ public final class Limb {
      * @param front painted in front of the other wood (the twigs of crowns)
      */
     Limb(double[] x, double[] y, double[] half, long seed, boolean front) {
+        this(x, y, half, seed, front, false);
+    }
+
+    /**
+     * @param seed  for irregularities derived from this limb (the same limb always looks the same)
+     * @param front painted in front of the other wood (the twigs of crowns)
+     * @param back  painted behind the other wood (a shoot growing behind its bough)
+     */
+    Limb(double[] x, double[] y, double[] half, long seed, boolean front, boolean back) {
         this.front = front;
+        this.back = back && !front;
         if (x.length < 2 || x.length != y.length || x.length != half.length) {
             throw new IllegalArgumentException("A limb needs at least two points with a width each");
         }
@@ -88,7 +101,7 @@ public final class Limb {
             tx[i] = p[0];
             ty[i] = p[1];
         }
-        return new Limb(tx, ty, half, seed, front).shadedTo(shadedTo);
+        return new Limb(tx, ty, half, seed, front, back).shadedTo(shadedTo).asFiller(filler);
     }
 
     /** This limb upside down (y to -y). */
@@ -97,7 +110,7 @@ public final class Limb {
         for (int i = 0; i < y.length; i++) {
             my[i] = -y[i];
         }
-        return new Limb(x, my, half, seed, front).shadedTo(shadedTo);
+        return new Limb(x, my, half, seed, front, back).shadedTo(shadedTo).asFiller(filler);
     }
 
     public int size() {
@@ -121,23 +134,26 @@ public final class Limb {
         return Arrays.stream(half).max().orElse(0);
     }
 
+    public long seed() {
+        return seed;
+    }
+
     /**
-     * How upright the limb stands, from 0 (lying, its edges facing up and down) to 1 (upright, its edges facing
-     * left and right): the mean of how far its sides face sideways, along its spine.
+     * How far the light comes from the limb's right edge (see {@link #band}): 1 if it falls on that edge straight
+     * across the limb, -1 on its left edge, 0 along the limb. {@code (lx, ly)}: the direction towards the light
+     * (screen coordinates, length 1). The mean along the spine.
      */
-    public double upright() {
+    public double across(double lx, double ly) {
         double sum = 0;
         double length = 0;
         for (int i = 1; i < x.length; i++) {
             double step = Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
-            sum += step * 0.5 * (Math.abs(nx[i]) + Math.abs(nx[i - 1]));
+            double a = side * (nx[i] * lx + ny[i] * ly);
+            double b = side * (nx[i - 1] * lx + ny[i - 1] * ly);
+            sum += step * 0.5 * (a + b);
             length += step;
         }
-        return length == 0 ? 1 : sum / length;
-    }
-
-    public long seed() {
-        return seed;
+        return length == 0 ? -side * lx : sum / length;
     }
 
     /** {@code true} for the twigs of a crown: they are painted in front of the other wood. */
@@ -155,6 +171,27 @@ public final class Limb {
     /** This limb, painted in front of the other wood. */
     Limb toFront() {
         return front ? this : new Limb(x, y, half, seed, true);
+    }
+
+    /** {@code true} for a limb painted behind the other wood: the wood of a shoot growing behind its bough. */
+    public boolean behind() {
+        return back;
+    }
+
+    /** This limb, painted behind the other wood (it keeps its shading). */
+    Limb toBack() {
+        return back ? this : new Limb(x, y, half, seed, false, true).shadedTo(shadedTo).asFiller(filler);
+    }
+
+    /** {@code true} for a twig grown into the gaps of the crown ({@link Canopy}), not a shoot or a crown's. */
+    public boolean filler() {
+        return filler;
+    }
+
+    /** This limb, marked as a twig grown into the gaps of the crown (or not). */
+    Limb asFiller(boolean filler) {
+        this.filler = filler;
+        return this;
     }
 
     /** How far along its spine (from its base) this limb runs inside {@code parent} before it leaves it. */

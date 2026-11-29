@@ -3,7 +3,6 @@ package com.bw.jAncestryChart.layout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
-import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -28,22 +27,30 @@ import java.util.Random;
  *
  * <p><b>Around the box.</b> Where there is room beside an outermost box, twigs also grow out of its sides
  * and turn towards the light beside it, so the crown wraps round the box. Crowns differ in height, so that a
- * row of them does not form an even line. No leaf covers a box.
+ * row of them does not form an even line. Leaves may lie on a box: they are painted behind it.
  *
- * <p><b>Room.</b> A crown is only as tall as the free space beyond its box allows. Sideways, every crown
- * gets its own territory, as trees in a forest keep clear of each other ("crown shyness"): the space to a
- * neighbouring crown at the same height is shared in proportion to their sizes. A crown wider than its
- * territory is narrowed on that side; one with more room on one side leans a little towards it. The leaves
- * move with their twigs and keep their shape.
+ * <p><b>Room.</b> A crown may grow on behind the boxes of the next row (they are painted over it). Sideways,
+ * every crown gets its own territory: the space to a neighbouring crown at the same height is shared in proportion
+ * to their sizes, and each may reach {@value #OVERLAP} times its share into it, so neighbouring crowns overlap a
+ * little. A crown wider than its territory is narrowed on that side; one with more room on one side leans a little
+ * towards it. The leaves move with their twigs and keep their shape.
  *
  * <p><b>Leaves</b> sit at the ends of the outermost twigs (one along the twig, two to the sides) and along
  * the outer twigs, varying a little in size, angle and colour. Everything is seeded, so the crowns always
  * look the same.
+ *
+ * <p>These leaves give the crowns their shape (crowns and shoots are fitted by them). The foliage that is painted
+ * grows from them ({@link Foliage}).
  */
 final class Crowns {
 
     /** Height of a full crown at foliage 1. */
-    static final double HEIGHT = 80;
+    static final double HEIGHT = 110;
+    /**
+     * Neighbouring crowns overlap: each may reach this much further into the space between them than its share
+     * (1: they would just touch).
+     */
+    static final double OVERLAP = 1.35;
     /** Distance kept from the boxes of the next row. */
     static final double MARGIN = 6;
     /** Levels of branching after the stem of a crown. */
@@ -91,8 +98,6 @@ final class Crowns {
     static final double LEAN = 0.25;
     /** The least free space beside a box for a twig to grow out of its side. */
     static final double SIDE_MIN = 18;
-    /** Leaves keep this far from the boxes. */
-    static final double LEAF_GAP = 2;
 
     private Crowns() {
     }
@@ -117,7 +122,12 @@ final class Crowns {
 
     /** How far a crown may reach sideways from its stem, as a share of its height. */
     static double span(double height) {
-        return 0.9 * height;
+        return span(height, 1);
+    }
+
+    /** As above, for crowns spread wider ({@code spread} > 1) or narrower than usual. */
+    static double span(double height, double spread) {
+        return 0.9 * height * spread;
     }
 
     /** The height a crown wants at the given foliage, before the room limits it. */
@@ -144,21 +154,48 @@ final class Crowns {
     /**
      * Grows all crowns of a chart, each within its territory.
      *
-     * @param boxes  what leaves must not cover (the boxes of the chart)
      * @param twigs  receives the twigs (painted in front of the other wood)
      * @param leaves receives the leaves
      */
-    static void growAll(List<Request> requests, double foliage, List<Rectangle2D> boxes, List<Limb> twigs,
-                        List<Leaf> leaves) {
-        growAll(requests, foliage, boxes, twigs, leaves, null, null);
+    static void growAll(List<Request> requests, double foliage, List<Limb> twigs, List<Leaf> leaves) {
+        growAll(requests, foliage, twigs, leaves, null, null);
     }
 
     /**
      * As above; {@code twigOwners} and {@code leafOwners} (if not {@code null}) receive, for every twig and leaf
      * added, the index of the request it belongs to.
      */
-    static void growAll(List<Request> requests, double foliage, List<Rectangle2D> boxes, List<Limb> twigs,
+    static void growAll(List<Request> requests, double foliage, List<Limb> twigs, List<Leaf> leaves,
+                        List<Integer> twigOwners, List<Integer> leafOwners) {
+        growAll(requests, foliage, 1, twigs, leaves, twigOwners, leafOwners);
+    }
+
+    /**
+     * As above, the crowns spread sideways by {@code spread} (1: as they grow; more: wider, reaching into the
+     * neighbouring crowns' territory as far; less: narrower). Their height stays.
+     */
+    static void growAll(List<Request> requests, double foliage, double spread, List<Limb> twigs, List<Leaf> leaves,
+                        List<Integer> twigOwners, List<Integer> leafOwners) {
+        growAll(requests, foliage, spread, null, twigs, leaves, twigOwners, leafOwners);
+    }
+
+    /**
+     * As above; a crown reaches sideways no further than {@code envelope} (if not {@code null}) at its middle height,
+     * nor do the twigs out of its box's sides: at the sides of the tree the crowns are narrower.
+     */
+    static void growAll(List<Request> requests, double foliage, double spread, Envelope envelope, List<Limb> twigs,
                         List<Leaf> leaves, List<Integer> twigOwners, List<Integer> leafOwners) {
+        if (envelope != null) {
+            List<Request> within = new ArrayList<>(requests.size());
+            for (Request r : requests) {
+                // beside the box only as far as the outline reaches there
+                double y = r.edgeY() - r.dir() * 0.25 * Math.abs(r.edgeY() - r.forkY());
+                within.add(new Request(r.x(), r.forkY(), r.edgeY(), r.dir(), r.width(), r.room(), r.halfBox(),
+                        Math.max(0, Math.min(r.sideLeft(), r.x() - r.halfBox() - envelope.left(y))),
+                        Math.max(0, Math.min(r.sideRight(), envelope.right(y) - r.x() - r.halfBox())), r.seed()));
+            }
+            requests = within;
+        }
         int n = requests.size();
         double[] heights = new double[n];
         for (int i = 0; i < n; i++) {
@@ -174,10 +211,18 @@ final class Crowns {
                 continue;
             }
             Request r = requests.get(i);
-            double[] territory = territory(requests, heights, i);
+            double[] territory = territory(requests, heights, i, spread);
+            if (envelope != null) {
+                // within the outline at the crown's middle height (but always a little over its box)
+                double mid = r.edgeY() + r.dir() * heights[i] / 2;
+                double least = 0.6 * r.halfBox();
+                territory[0] = Math.max(least, Math.min(territory[0], r.x() - envelope.left(mid)));
+                territory[1] = Math.max(least, Math.min(territory[1], envelope.right(mid) - r.x()));
+            }
             List<Limb> crownTwigs = new ArrayList<>();
             List<Leaf> crownLeaves = new ArrayList<>();
             Limb stem = grow(r, heights[i], foliage, crownTwigs, crownLeaves);
+            spread(r, heights[i], spread, crownTwigs, crownLeaves);
             fit(r, heights[i], territory[0], territory[1], crownTwigs, crownLeaves);
             // twigs out of the box's sides, where there is room beside it: the crown wraps round the box
             sides(r, stem, heights[i], foliage, crownTwigs, crownLeaves);
@@ -188,11 +233,9 @@ final class Crowns {
                 }
             }
             for (Leaf leaf : crownLeaves) {
-                if (!covers(leaf, boxes)) {
-                    leaves.add(leaf);
-                    if (leafOwners != null) {
-                        leafOwners.add(i);
-                    }
+                leaves.add(leaf);
+                if (leafOwners != null) {
+                    leafOwners.add(i);
                 }
             }
         }
@@ -204,10 +247,15 @@ final class Crowns {
      * {@link #span}.
      */
     static double[] territory(List<Request> requests, double[] heights, int i) {
+        return territory(requests, heights, i, 1);
+    }
+
+    /** As above, for crowns spread by {@code spread}: wider ones reach into their neighbours' share as far. */
+    static double[] territory(List<Request> requests, double[] heights, int i, double spread) {
         Request r = requests.get(i);
         double h = heights[i];
-        double left = span(h);
-        double right = span(h);
+        double left = span(h, spread);
+        double right = span(h, spread);
         double from = Math.min(r.edgeY(), r.edgeY() + r.dir() * h);
         double to = Math.max(r.edgeY(), r.edgeY() + r.dir() * h);
         for (int j = 0; j < requests.size(); j++) {
@@ -221,7 +269,7 @@ final class Crowns {
                 continue;                              // not at the same height
             }
             double dx = o.x() - r.x();
-            double share = dx * h / (h + heights[j]);
+            double share = dx * h / (h + heights[j]) * OVERLAP * Math.max(1, spread);
             if (dx > 0) {
                 right = Math.min(right, share);
             } else if (dx < 0) {
@@ -229,18 +277,6 @@ final class Crowns {
             }
         }
         return new double[] {left, right};
-    }
-
-    /** {@code true} if the leaf lies (partly) on one of the boxes. */
-    private static boolean covers(Leaf leaf, List<Rectangle2D> boxes) {
-        Rectangle2D b = leaf.shape().getBounds2D();
-        for (Rectangle2D box : boxes) {
-            if (b.intersects(box.getX() - LEAF_GAP, box.getY() - LEAF_GAP, box.getWidth() + 2 * LEAF_GAP,
-                    box.getHeight() + 2 * LEAF_GAP)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -318,7 +354,7 @@ final class Crowns {
      * twigs and keep their shape.
      */
     private static void fit(Request r, double height, double left, double right, List<Limb> twigs,
-                            List<Leaf> leaves) {
+                             List<Leaf> leaves) {
         double reachLeft = 0;
         double reachRight = 0;
         for (Limb twig : twigs) {
@@ -347,6 +383,26 @@ final class Crowns {
             double beyond = Math.max(0, (r.edgeY() - y) * -r.dir());     // how far beyond the box's edge
             return r.x() + d * (d < 0 ? squeezeLeft : squeezeRight) + lean * Math.min(1, beyond / height);
         };
+        move(shift, twigs, leaves);
+    }
+
+    /**
+     * Spreads a grown crown sideways by {@code spread}: what lies beyond the box's edge moves away from the stem (or
+     * towards it), the more the further out, fully from a third of the crown's height on; the twigs leave the box as
+     * before. The leaves move with their twigs and keep their shape.
+     */
+    private static void spread(Request r, double height, double spread, List<Limb> twigs, List<Leaf> leaves) {
+        if (spread == 1) {
+            return;
+        }
+        move((x, y) -> {
+            double beyond = Math.max(0, (r.edgeY() - y) * -r.dir());
+            return r.x() + (x - r.x()) * (1 + (spread - 1) * Math.min(1, beyond / (height / 3)));
+        }, twigs, leaves);
+    }
+
+    /** Moves the twigs and leaves of a crown sideways by {@code shift}; a leaf moves as the point it grows from. */
+    private static void move(Shift shift, List<Limb> twigs, List<Leaf> leaves) {
         for (int t = 0; t < twigs.size(); t++) {
             Limb twig = twigs.get(t);
             double[] x = new double[twig.size()];
@@ -370,7 +426,7 @@ final class Crowns {
         }
     }
 
-    /** Where a point of a crown goes when the crown is fitted into its territory. */
+    /** Where a point of a crown goes when the crown is spread or fitted into its territory. */
     private interface Shift {
         double x(double x, double y);
     }
@@ -561,7 +617,8 @@ final class Crowns {
             twigs.add(twig);
             // the leaves draw from their own random numbers: how many there are depends on the foliage, and the
             // twigs (drawing from the others) must grow the same at any foliage
-            Random forLeaves = new Random(random.nextLong());
+            long leafSeed = random.nextLong();
+            Random forLeaves = new Random(leafSeed);
             if (depth <= 2) {
                 alongTwig(twig, h, foliage, depth == 1 ? 2 : 1, forLeaves, leaves);
             }
@@ -666,21 +723,39 @@ final class Crowns {
         // the rounded end: a half circle in the direction the twig ends in
         double tx = x3 - x2;
         double ty = y3 - y2;
-        double len = Math.hypot(tx, ty);
-        if (len < 1e-9) {
+        if (Math.hypot(tx, ty) < 1e-9) {
             tx = x3 - px[end - 1];
             ty = y3 - py[end - 1];
-            len = Math.max(1e-9, Math.hypot(tx, ty));
         }
+        roundEnd(px, py, half, end, tx, ty);
+        return new Limb(px, py, half, seed);
+    }
+
+    /**
+     * A twig along the points given (at least two), with a rounded end added: as the twigs of crowns and shoots,
+     * its own twigs start at {@link #end}.
+     */
+    static Limb rounded(double[] x, double[] y, double[] half, long seed) {
+        int points = x.length;
+        int end = points - 1;
+        double[] px = java.util.Arrays.copyOf(x, points + CAP);
+        double[] py = java.util.Arrays.copyOf(y, points + CAP);
+        double[] ph = java.util.Arrays.copyOf(half, points + CAP);
+        roundEnd(px, py, ph, end, x[end] - x[end - 1], y[end] - y[end - 1]);
+        return new Limb(px, py, ph, seed);
+    }
+
+    /** Fills in the {@link #CAP} points after {@code end}: a half circle in the direction {@code (tx, ty)}. */
+    private static void roundEnd(double[] px, double[] py, double[] half, int end, double tx, double ty) {
+        double len = Math.max(1e-9, Math.hypot(tx, ty));
         tx /= len;
         ty /= len;
-        double r = w2 / 2;
+        double r = half[end];
         for (int k = 1; k <= CAP; k++) {
             double t = (double) k / CAP;
-            px[end + k] = x3 + tx * r * t;
-            py[end + k] = y3 + ty * r * t;
+            px[end + k] = px[end] + tx * r * t;
+            py[end + k] = py[end] + ty * r * t;
             half[end + k] = r * Math.sqrt(Math.max(0, 1 - t * t));
         }
-        return new Limb(px, py, half, seed);
     }
 }

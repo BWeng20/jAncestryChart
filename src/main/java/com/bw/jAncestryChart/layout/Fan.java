@@ -52,6 +52,13 @@ final class Fan {
      * out of before its ring moves out: only that person's wood leads to it.
      */
     static final double MAX_END_SHIFT = Math.toRadians(45);
+    /**
+     * In an ancestor chart the first ring holds the root's parents: they move apart alike and may stand anywhere in
+     * the half circle (the root's own wood leads to them), so the ring lies as close to the root as their boxes
+     * allow. Else a parent carrying all the known ancestors would keep the middle, and the other parent, pushed
+     * aside, would push the ring far out.
+     */
+    static final double PARENTS_SHIFT = HALF_SPAN;
     /** How much a box the tree ends at counts against the boxes that carry the tree further, where they meet. */
     private static final double END_WEIGHT = 1e-3;
     /** A crowded ring moves out to at most this many times its least radius (or the outermost ring's). */
@@ -193,10 +200,12 @@ final class Fan {
                 BranchNode in = person.inner();
                 from[i] = in == null ? 0 : angles.getOrDefault(in, k * (in.x - rootX));
             }
-            if (!carries) {
-                // a ring the tree ends on: all of them alike, each to stay near their place
+            boolean parents = g == 1 && outward < 0;
+            if (!carries || parents) {
+                // a ring the tree ends on, or the root's parents: all of them alike, each to stay near their place
                 Arrays.fill(weights, 1);
             }
+            double shift = parents ? PARENTS_SHIFT : MAX_SHIFT;
             double r = edge + rowGap + inner[g];
             double[] ring = null;
             double[] wanted = new double[n];
@@ -209,7 +218,7 @@ final class Fan {
                 // the ends of a ring keep clear of the root's row; a crowded ring moves out until nobody is pushed
                 // far from their place (or it has grown far enough)
                 if (ring != null && !hitsFoot(row, ring, r, foot)
-                        && (!pushedFar(ring, wanted, carries ? weights : null, from) || r >= limit)) {
+                        && (!pushedFar(ring, wanted, carries ? weights : null, from, shift) || r >= limit)) {
                     break;
                 }
                 r += ring == null ? Math.max(8, 0.04 * r) : Math.max(8, 0.02 * r);
@@ -296,13 +305,14 @@ final class Fan {
 
     /**
      * {@code true} if a box was pushed too far from its place: a box carrying the tree further more than
-     * {@link #MAX_SHIFT} from its wanted angle, a box the tree ends at (a small weight) also more than
-     * {@link #MAX_END_SHIFT} from the person it grows out of ({@code from}). Without weights every box counts
-     * like one carrying the tree.
+     * {@code shift} ({@link #MAX_SHIFT}, or {@link #PARENTS_SHIFT}) from its wanted angle, a box the tree ends at
+     * (a small weight) also more than {@link #MAX_END_SHIFT} from the person it grows out of ({@code from}).
+     * Without weights every box counts like one carrying the tree.
      */
-    private static boolean pushedFar(double[] ring, double[] wanted, double[] weights, double[] from) {
+    private static boolean pushedFar(double[] ring, double[] wanted, double[] weights, double[] from,
+                                     double shift) {
         for (int i = 0; i < ring.length; i++) {
-            if (Math.abs(ring[i] - wanted[i]) <= MAX_SHIFT) {
+            if (Math.abs(ring[i] - wanted[i]) <= shift) {
                 continue;
             }
             if (weights == null || weights[i] >= 1 || Math.abs(ring[i] - from[i]) > MAX_END_SHIFT) {
@@ -589,7 +599,7 @@ final class Fan {
             y[i] = points.get(i)[1];
             half[i] = points.get(i)[2];
         }
-        return new Limb(x, y, half, limb.seed(), limb.inFront());
+        return new Limb(x, y, half, limb.seed(), limb.inFront(), limb.behind());
     }
 
     /** A path bent into the fan, sampled finely enough to follow the rings. */

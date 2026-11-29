@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <!-- invisible frame: the icon is sized by its shapes, so this keeps it 20 x 20 -->
+  <rect x="0" y="0" width="20" height="20" fill="none" stroke="none"/>
+  <!-- wood: a thick trunk that forks into thinner boughs, with two leaves -->
+  <path d="M10 14.5 L10 10.5" fill="none" stroke="#7a5530" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M10 11 C10 8.5 4 9.5 4 6 M10 11 C10 8.5 16 9.5 16 6" fill="none" stroke="#7a5530" stroke-width="2.6"
+        stroke-linecap="round"/>
+  <circle cx="3" cy="9.6" r="3" fill="#6f9a3a" stroke="none"/>
+  <circle cx="17" cy="9.6" r="3" fill="#6f9a3a" stroke="none"/>
+  <circle cx="9.8" cy="3.5" r="3" fill="#6f9a3a" stroke="none"/>
+  <!-- two parents above, their child below -->
+  <rect x="1" y="1.5" width="6" height="4.5" rx="1" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.2"/>
+  <rect x="13" y="1.5" width="6" height="4.5" rx="1" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.2"/>
+  <rect x="7" y="14" width="6" height="4.5" rx="1" fill="#f4ecdc" stroke="#6b4f2a" stroke-width="1.2"/>
+</svg>

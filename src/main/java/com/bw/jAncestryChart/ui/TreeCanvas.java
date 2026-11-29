@@ -52,6 +52,7 @@ public final class TreeCanvas extends JComponent {
     private transient Consumer<Person> personClicked = p -> { };
     private transient Function<Person, JPopupMenu> personMenu = p -> null;
     private transient TreeRenderer.Options options = TreeRenderer.Options.defaults();
+    private transient Runnable viewChanged = () -> { };
     private boolean userMoved;
     private Point dragStart;
     private AffineTransform dragView;
@@ -92,6 +93,7 @@ public final class TreeCanvas extends JComponent {
                 view.preConcatenate(AffineTransform.getTranslateInstance(dx, dy));
                 userMoved = true;
                 repaint();
+                viewChanged.run();
             }
 
             @Override
@@ -169,6 +171,21 @@ public final class TreeCanvas extends JComponent {
         return true;
     }
 
+    /** Called whenever the chart is zoomed, moved or fitted, e.g. to show the zoom factor. */
+    public void setViewListener(Runnable listener) {
+        viewChanged = listener == null ? () -> { } : listener;
+    }
+
+    /** The zoom factor: 1 shows the chart at its natural size. */
+    public double scale() {
+        return view.getScaleX();
+    }
+
+    /** Zooms to {@code scale} around the middle of the window. */
+    public void zoomTo(double scale) {
+        zoomCentered(scale / view.getScaleX());
+    }
+
     /** Called with the person whose plaque was clicked. */
     public void setPersonClickHandler(Consumer<Person> handler) {
         personClicked = handler == null ? p -> { } : handler;
@@ -199,17 +216,47 @@ public final class TreeCanvas extends JComponent {
         TreeLayout old = layout;
         layout = newLayout;
         hover = null;
-        if (keepView && userMoved && old != null && old.root().person() == newLayout.root().person()) {
+        if (keepView && userMoved && old != null
+                && old.root().person().id().equals(newLayout.root().person().id())) {
             Point2D before = view.transform(old.root().center(), null);
             Point2D after = view.transform(newLayout.root().center(), null);
             view.preConcatenate(AffineTransform.getTranslateInstance(before.getX() - after.getX(),
                     before.getY() - after.getY()));
             repaint();
+            viewChanged.run();
             return;
         }
         userMoved = false;
         fit();
         repaint();
+    }
+
+    /**
+     * The view the user has zoomed or moved to: the zoom factor and the point of the chart in the middle of the
+     * window; {@code null} while the chart is fitted to the window.
+     */
+    public double[] movedView() {
+        if (!userMoved || getWidth() <= 0 || getHeight() <= 0) {
+            return null;
+        }
+        try {
+            Point2D middle = view.inverseTransform(new Point2D.Double(getWidth() / 2.0, getHeight() / 2.0), null);
+            return new double[]{view.getScaleX(), middle.getX(), middle.getY()};
+        } catch (NoninvertibleTransformException e) {
+            return null;
+        }
+    }
+
+    /** Shows the chart at {@code scale} with the point {@code x}, {@code y} in the middle of the window. */
+    public void showView(double scale, double x, double y) {
+        double s = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+        view.setToIdentity();
+        view.translate(getWidth() / 2.0, getHeight() / 2.0);
+        view.scale(s, s);
+        view.translate(-x, -y);
+        userMoved = true;
+        repaint();
+        viewChanged.run();
     }
 
     /** A copy of the current transform from chart to screen coordinates. */
@@ -229,6 +276,7 @@ public final class TreeCanvas extends JComponent {
         view.translate(-b.getCenterX(), -b.getCenterY());
         userMoved = false;
         repaint();
+        viewChanged.run();
     }
 
     public void zoomCentered(double factor) {
@@ -246,12 +294,14 @@ public final class TreeCanvas extends JComponent {
         view.preConcatenate(z);
         userMoved = true;
         repaint();
+        viewChanged.run();
     }
 
     private void pan(double dx, double dy) {
         view.preConcatenate(AffineTransform.getTranslateInstance(dx, dy));
         userMoved = true;
         repaint();
+        viewChanged.run();
     }
 
     @Override

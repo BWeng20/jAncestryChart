@@ -3,6 +3,7 @@ package com.bw.jAncestryChart;
 import static com.bw.jAncestryChart.I18n.tr;
 
 import com.bw.jAncestryChart.ui.MainWindow;
+import com.bw.jAncestryChart.ui.SavedSettings;
 
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -32,15 +33,17 @@ public final class App {
         }
         if (options.export() != null) {
             System.setProperty("java.awt.headless", "true");
-            System.exit(CommandLineExport.run(options));
+            System.exit(CommandLineExport.run(options, args));
         }
+        // the window starts with the settings it had last time; the command line still wins over them
+        LaunchOptions windowOptions = LaunchOptions.parse(args, SavedSettings.load());
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
             } catch (ReflectiveOperationException | javax.swing.UnsupportedLookAndFeelException ignored) {
                 // keep the default look and feel
             }
-            new MainWindow(options).setVisible(true);
+            new MainWindow(windowOptions).setVisible(true);
         });
     }
 

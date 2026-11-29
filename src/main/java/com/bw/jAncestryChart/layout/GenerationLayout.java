@@ -11,12 +11,14 @@ import java.awt.geom.PathIterator;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -50,6 +52,13 @@ import java.util.function.Supplier;
  * </ol>
  */
 public final class GenerationLayout {
+
+    /**
+     * The outline of the tree's crown ({@link Envelope}) reaches this far beyond the boxes at the sides and beyond
+     * the first and last row, as shares of the height a crown wants.
+     */
+    private static final double ENVELOPE_SIDES = 0.3;
+    private static final double ENVELOPE_ENDS = 1.0;
 
     /**
      * @param portraits   reserve room for portraits on the boxes
@@ -224,14 +233,110 @@ public final class GenerationLayout {
     /** While a fan is laid out: where its boxes stand (decides which partners stand close). */
     private Fan fan;
     private TreeMode mode;
+    /** The chart hangs down from the root's row (the other way, below another chart; see {@link #layout(BranchNode, TreeMode, BranchNode)}). */
+    private boolean hanging;
+    /** Roots grow below the root person's box (not where the other way hangs there). */
+    private boolean roots = true;
+    /** People whose first partner stands to their left (not to their right); see {@link #innerSides}. */
+    private final Set<BranchNode> partnersLeft = Collections.newSetFromMap(new IdentityHashMap<>());
 
     public GenerationLayout(Settings settings) {
         this.settings = Objects.requireNonNull(settings);
     }
 
+    /**
+     * The chart, with the other way hanging below the root person's box instead of the roots: in an ancestor
+     * chart the root's descendants, in a descendant chart their ancestors. The other way is laid out in rows
+     * (also below a fan), its wood hangs down like roots: no crowns, leaves or shoots.
+     *
+     * @param opposite the tree of the other way, from the same person ({@link TreeBuilder} with the other mode);
+     *                 {@code null} or nobody beyond the person: the chart alone, with its roots
+     */
+    public TreeLayout layout(BranchNode root, TreeMode mode, BranchNode opposite) {
+        if (opposite == null || opposite.outer.isEmpty()) {
+            return layout(root, mode);
+        }
+        TreeLayout chart;
+        roots = false;
+        try {
+            chart = layout(root, mode);
+        } finally {
+            roots = true;
+        }
+        Growth g = settings.growth();
+        Growth bare = new Growth(g.sway(), g.irregularity(), g.collar(), 0, 0, g.shootLength(), g.rootWidth(), 0,
+                g.density(), false, g.uniformLight(), g.lightFrom(), g.crownWidth(), 0);
+        GenerationLayout other = new GenerationLayout(settings.withShape(ChartShape.STANDARD).withGrowth(bare));
+        other.hanging = true;
+        TreeLayout below = other.layout(opposite,
+                mode == TreeMode.ANCESTORS ? TreeMode.DESCENDANTS : TreeMode.ANCESTORS);
+        return join(chart, below);
+    }
+
+    /**
+     * The chart with the other way below it: moved so that its root person's box is the chart's (that box is
+     * only shown once), without leaves. Both show the root person's partners beside them; they are taken from
+     * the descendants, whose wood leaves from the seals between them.
+     */
+    private TreeLayout join(TreeLayout chart, TreeLayout below) {
+        BranchNode root = chart.root();
+        BranchNode twin = below.root();
+        double dx = root.x - twin.x;
+        double dy = root.y - twin.y;
+        AffineTransform move = AffineTransform.getTranslateInstance(dx, dy);
+        // the root's partners shown twice: those of the ancestors are left out
+        Set<BranchNode> left = Collections.newSetFromMap(new IdentityHashMap<>());
+        left.add(twin);
+        left.addAll(chart.mode() == TreeMode.ANCESTORS ? root.partners : twin.partners);
+        List<BranchNode> nodes = new ArrayList<>();
+        for (BranchNode n : chart.nodes()) {
+            if (!left.contains(n)) {
+                nodes.add(n);
+            }
+        }
+        for (BranchNode n : below.nodes()) {
+            if (!left.contains(n)) {
+                n.x += dx;
+                n.y += dy;
+                nodes.add(n);
+            }
+        }
+        List<Couple> couples = new ArrayList<>();
+        for (Couple c : chart.couples()) {
+            if (!left.contains(c.first()) && !left.contains(c.second())) {
+                couples.add(c);
+            }
+        }
+        for (Couple c : below.couples()) {
+            if (left.contains(c.first()) && c.first() != twin || left.contains(c.second()) && c.second() != twin) {
+                continue;
+            }
+            couples.add(new Couple(c.family(), c.first() == twin ? root : c.first(),
+                    c.second() == twin ? root : c.second(), c.x() + dx, c.y() + dy, c.sealWidth(), c.glued(),
+                    c.bracket() == null ? null : new Path2D.Double(c.bracket(), move), c.angle(),
+                    c.line() == null ? null : new Path2D.Double(c.line(), move), c.bend(), c.sealStyle()));
+        }
+        List<Path2D> links = new ArrayList<>(chart.links());
+        below.links().forEach(l -> links.add(new Path2D.Double(l, move)));
+        List<Limb> limbs = new ArrayList<>(chart.limbs());
+        below.limbs().forEach(l -> limbs.add(l.transformed(move)));
+        Rectangle2D bounds = chart.bounds().getBounds2D();
+        bounds.add(move.createTransformedShape(below.bounds()).getBounds2D());
+        Supplier<Path2D> treeShape = settings.lineStyle().filled()
+                ? () -> silhouette(limbs.stream().map(l -> (Shape) l.outline()).toList(), true, 0)
+                : () -> silhouette(new ArrayList<>(links), false, settings.lineWidth());
+        return new TreeLayout(root, chart.mode(), nodes, couples, links, bounds, chart.maxGeneration(),
+                chart.showsMarriages(), chart.lineStyle(), treeShape, limbs, chart.leaves(), chart.light())
+                .withGenerationsBelow(below.maxGeneration());
+    }
+
     public TreeLayout layout(BranchNode root, TreeMode mode) {
         LabelGeometry.assignSizes(root, settings.portraits(), settings.compactFrom(),
                 settings.marriages() ? settings.seal().tallest() : 0);
+        partnersLeft.clear();
+        if (hanging && mode == TreeMode.DESCENDANTS) {
+            innerSides(root);
+        }
         arrange(root, mode);
         Map<BranchNode, Double> sealX = new IdentityHashMap<>();
         place(root, 0, sealX);
@@ -304,7 +409,7 @@ public final class GenerationLayout {
         List<Limb> limbs = new ArrayList<>();
         List<Shape> connectors = new ArrayList<>();
         List<Leaf> leaves = new ArrayList<>();
-        WoodenTree wood = new WoodenTree(settings.thickness(), settings.growth(), nodes);
+        WoodenTree wood = new WoodenTree(settings.thickness(), settings.growth(), nodes, fan != null, hanging);
         for (BranchNode n : nodes) {
             if (n.outer.isEmpty()) {
                 continue;
@@ -319,49 +424,80 @@ public final class GenerationLayout {
             } else if (mode == TreeMode.ANCESTORS) {
                 links.add(ancestorLink(n, byChild.get(n), mid, settings.lineStyle().curved()));
             } else {
-                links.addAll(descendantLinks(n, byPartner, mid, settings.lineStyle().curved()));
+                links.addAll(descendantLinks(n, byPartner, mid, settings.lineStyle().curved(), !hanging));
             }
         }
 
-        Map<Limb, BranchNode> crownTwigs = new IdentityHashMap<>();
-        Map<Leaf, BranchNode> crownLeaves = new IdentityHashMap<>();
-        if (settings.lineStyle().filled()) {
-            wood.growCrowns(limbs, leaves, crownTwigs, crownLeaves);
+        // the twigs and the foliage grow in stages (exchangeable: TreeSpecies), each at its point of the layout
+        Growth growth = settings.growth();
+        boolean filled = settings.lineStyle().filled();
+        TreeSpecies species = TreeSpecies.standard(growth);
+        Branches branches = new Branches(limbs, leaves);
+        double wanted = Crowns.wanted(growth.foliage());
+        if (filled) {
+            // the crowns, in the rows; the crown of the whole tree keeps within a rounded outline around the boxes
+            double rowLight = Crowns.light(mode == TreeMode.ANCESTORS ? -1 : 1);
+            branches.grow(species.crowns(), Branches.Kind.CROWN, new GrowContext(growth, nodes, couples,
+                    (x, y) -> rowLight, Envelope.around(nodes, ENVELOPE_SIDES * wanted, ENVELOPE_ENDS * wanted), null,
+                    List.of(), wood));
         }
         Fan fan = this.fan;
         this.fan = null;
         Map<Limb, Limb> bent = null;
         if (fan != null) {
             // the rows, their wood and their crowns are bent into half-rings around the root
-            bent = bend(fan, mode == TreeMode.ANCESTORS ? -1 : 1, nodes, couples, links, limbs, leaves, crownTwigs,
-                    crownLeaves);
+            bent = bend(fan, mode == TreeMode.ANCESTORS ? -1 : 1, nodes, couples, links, limbs, leaves,
+                    branches.twigBoxes(), branches.leafBoxes());
         }
         Supplier<Path2D> treeShape;
-        if (settings.lineStyle().filled()) {
+        if (filled && roots && !hanging) {
             // the roots below the root person's box (the wood is in its place now, also in a fan; a descendant
             // chart in rows still hangs downwards and is turned upright below)
             List<Limb> trunk = fan != null ? wood.boughs().stream().map(bent::get).toList() : wood.boughs();
             growRoots(root, nodes, trunk, fan == null && mode == TreeMode.DESCENDANTS ? -1 : 1, limbs);
         }
-        if (settings.lineStyle().filled()) {
+        // the boughs as they stand now (bent in a fan), with the box each leads to and how far it is from the crowns
+        List<Bough> boughs = new ArrayList<>();
+        Map<BranchNode, Integer> ranks = new IdentityHashMap<>();
+        for (Limb b : wood.boughs()) {
+            BranchNode box = wood.owner(b);
+            boughs.add(new Bough(fan != null ? bent.get(b) : b, box,
+                    box == null ? Integer.MAX_VALUE : rank(box, ranks)));
+        }
+        if (filled) {
             // shoots decorate the free space inside the chart (they do not make it bigger)
             Rectangle2D b = bounds(nodes, couples, limbs, leaves);
             Rectangle2D area = new Rectangle2D.Double(b.getX() - 24, b.getY() - 24, b.getWidth() + 48,
                     b.getHeight() + 48);
-            if (fan != null) {
-                // in a fan the light comes from outside, all around
-                Shoots.grow(settings.growth().shoots(), settings.growth().shootLength(), settings.growth().foliage(),
-                        fan::light, area, nodes, couples,
-                        wood.boughs().stream().map(bent::get).toList(), limbs, leaves);
-            } else {
-                Shoots.grow(settings.growth().shoots(), settings.growth().shootLength(), settings.growth().foliage(),
-                        mode == TreeMode.ANCESTORS ? -1 : 1, area, nodes, couples, wood.boughs(), limbs, leaves);
-            }
+            // in a fan the light comes from outside, all around
+            double dirLight = Crowns.light(mode == TreeMode.ANCESTORS ? -1 : 1);
+            branches.grow(species.shoots(), Branches.Kind.SHOOT, new GrowContext(growth, nodes, couples,
+                    fan != null ? fan::light : (x, y) -> dirLight, null, area, boughs, wood));
         }
-        if (fan == null && mode == TreeMode.DESCENDANTS) {
+        if (fan == null && (mode == TreeMode.DESCENDANTS) != hanging) {
             // descendants are laid out growing downwards; turned upside down they grow up from the root
-            // like a tree (the contents of the boxes stay upright)
+            // like a tree (the contents of the boxes stay upright). Hanging below another chart, it is the
+            // other way round: ancestors are turned to hang down, descendants already do
             mirror(nodes, couples, links, limbs, leaves);
+            boughs.replaceAll(Bough::mirrored);
+        }
+        if (filled) {
+            // twigs grow from the boughs into the gaps of the crown; only now, with everything in its place (turning
+            // a descendant chart upright moves the seals of partners standing close to their boxes' edge)
+            double up = Crowns.light(-1);
+            branches.grow(species.filling(), Branches.Kind.FILLING, new GrowContext(growth, nodes, couples,
+                    fan != null ? fan::light : (x, y) -> up,
+                    Envelope.around(nodes, ENVELOPE_SIDES * wanted, ENVELOPE_ENDS * wanted), null, boughs, wood));
+            // the foliage grows from the leaves on the twigs, which only gave the crowns and shoots their shape;
+            // it is lit on the screen (after the mirroring): from one side for the whole chart, or every crown from
+            // above (in a fan from outside)
+            double uniform = growth.lightAngle();
+            Shoots.Light light = growth.uniformLight() ? (x, y) -> uniform
+                    : fan != null ? fan::light : (x, y) -> -Math.PI / 2;
+            List<Leaf> foliage = species.foliage().grow(new GrowContext(growth, nodes, couples, light, null, null,
+                    boughs, wood), branches);
+            leaves.clear();
+            leaves.addAll(foliage);
         }
         Rectangle2D bounds = bounds(nodes, couples, limbs, leaves);
         if (settings.lineStyle().filled()) {
@@ -376,7 +512,28 @@ public final class GenerationLayout {
         bounds.setRect(bounds.getX() - pad, bounds.getY() - pad, bounds.getWidth() + 2 * pad,
                 bounds.getHeight() + 2 * pad);
         return new TreeLayout(root, mode, nodes, couples, links, bounds, rows.size() - 1, settings.marriages(),
-                settings.lineStyle(), treeShape, limbs, leaves);
+                settings.lineStyle(), treeShape, limbs, leaves,
+                settings.growth().uniformLight() ? settings.growth().lightAngle() : Math.PI);
+    }
+
+    /**
+     * How far a box is from the crowns, counted in boughs: 0 for one with a crown (nobody further out), 1 for one
+     * whose nearest person further out has a crown, and so on.
+     */
+    private static int rank(BranchNode box, Map<BranchNode, Integer> ranks) {
+        Integer known = ranks.get(box);
+        if (known != null) {
+            return known;
+        }
+        int rank = 0;
+        if (!box.outer.isEmpty()) {
+            rank = Integer.MAX_VALUE;
+            for (BranchNode o : box.outer) {
+                rank = Math.min(rank, rank(o, ranks) + 1);
+            }
+        }
+        ranks.put(box, rank);
+        return rank;
     }
 
     /** The area taken by the boxes, seals, brackets, wood and leaves. */
@@ -427,8 +584,8 @@ public final class GenerationLayout {
 
     /**
      * Bends the chart into a fan, in place ({@link Fan}): boxes, seals, lines, wood and leaves. The seal of
-     * partners standing close stays at their inner edge (towards the root), as in a chart of rows; leaves that
-     * would now lie on a box are left out. Crowns are not bent: each moves and turns with its box as a whole.
+     * partners standing close stays at their inner edge (towards the root), as in a chart of rows. Crowns are not
+     * bent: each moves and turns with its box as a whole.
      *
      * @param outward -1: the rows grow upwards (ancestors), 1: downwards (descendants)
      * @return every limb and the limb it was bent into
@@ -476,8 +633,6 @@ public final class GenerationLayout {
         }
         // partners on a ring: the seal and the line between them from the boxes as they now stand
         couples.replaceAll(c -> c.bracket() != null || c.first().generation() == 0 ? c : onRing(fan, outward, c));
-        List<TurnedBox> boxes = nodes.stream().map(TurnedBox::new).toList();
-        leaves.removeIf(leaf -> onABox(leaf, boxes));
         return bent;
     }
 
@@ -522,58 +677,6 @@ public final class GenerationLayout {
         Point2D.Double seal = fan.between(from, to, t);
         return new Couple(c.family(), a, b, seal.x, seal.y, c.sealWidth(), c.glued(), null, fan.angleOf(seal),
                 fan.arc(from, to), 1 / fan.distanceOf(seal), c.sealStyle());
-    }
-
-    /** A box as it stands in a fan: the rectangle around it, and the way back into its upright frame. */
-    private record TurnedBox(BranchNode node, Rectangle2D around, AffineTransform back) {
-
-        TurnedBox(BranchNode n) {
-            this(n, n.collisionBounds(), inverse(n.toChart()));
-        }
-
-        private static AffineTransform inverse(AffineTransform t) {
-            try {
-                return t.createInverse();
-            } catch (java.awt.geom.NoninvertibleTransformException e) {
-                throw new IllegalStateException(e);           // a move and a turn can always be undone
-            }
-        }
-    }
-
-    /** {@code true} if the leaf lies on a box (not only on the rim at its border) or its portrait. */
-    private static boolean onABox(Leaf leaf, List<TurnedBox> boxes) {
-        Rectangle2D b = leaf.shape().getBounds2D();
-        for (TurnedBox box : boxes) {
-            if (!box.around().intersects(b)) {
-                continue;
-            }
-            BranchNode n = box.node();
-            Rectangle2D local = unbent(box.back().createTransformedShape(leaf.shape()).getBounds2D(), n.bend());
-            double in = Shoots.BOX_INSET;
-            if (local.intersects(-n.width / 2 + in, -n.height / 2 - n.overhang + in, n.width - 2 * in,
-                    n.height + n.overhang + n.underhang - 2 * in)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** A rectangle given in the frame of a bent box, as the rectangle around it in the straight frame. */
-    private static Rectangle2D unbent(Rectangle2D r, double bend) {
-        if (bend == 0) {
-            return r;
-        }
-        Rectangle2D out = null;
-        for (double[] corner : new double[][] {{r.getMinX(), r.getMinY()}, {r.getMaxX(), r.getMinY()},
-            {r.getMinX(), r.getMaxY()}, {r.getMaxX(), r.getMaxY()}}) {
-            Point2D.Double p = Bend.unbend(corner[0], corner[1], bend);
-            if (out == null) {
-                out = new Rectangle2D.Double(p.x, p.y, 0, 0);
-            } else {
-                out.add(p);
-            }
-        }
-        return out;
     }
 
     /**
@@ -713,11 +816,48 @@ public final class GenerationLayout {
         }
     }
 
+    /**
+     * {@code true} if the person's partner with this index stands to their right: the first partner to the
+     * right, the second to the left, and so on; the other way round for the people in {@link #partnersLeft}.
+     */
+    private boolean partnerOnRight(BranchNode n, int partnerIndex) {
+        return (partnerIndex % 2 == 0) != partnersLeft.contains(n);
+    }
+
+    /**
+     * Descendants hanging below another chart: the blood relatives stand on the inner side of their partners,
+     * towards the trunk. The root person's children are taken in the order they stand in (by the seal of their
+     * family, see {@link #childBlocks}); those in the left half, with all their descendants, get their partners on
+     * their left, those in the right half on their right. A child in the middle keeps the usual order.
+     */
+    private void innerSides(BranchNode root) {
+        Map<Family, List<BranchNode>> families = new LinkedHashMap<>();
+        for (BranchNode c : root.outer) {
+            families.computeIfAbsent(c.parentFamily, f -> new ArrayList<>()).add(c);
+        }
+        List<Map.Entry<Family, List<BranchNode>>> order = new ArrayList<>(families.entrySet());
+        order.sort(Comparator.comparingInt(e -> {
+            int p = partnerIndex(root, e.getKey());
+            return p < 0 ? 0 : (partnerOnRight(root, p) ? 1 : -1) * (level(p) + 1);
+        }));
+        List<BranchNode> children = new ArrayList<>();
+        order.forEach(e -> children.addAll(e.getValue()));
+        for (int i = 0; i < children.size() / 2; i++) {
+            markPartnersLeft(children.get(i));
+        }
+    }
+
+    /** The person and all their descendants get their first partner on their left. */
+    private void markPartnersLeft(BranchNode n) {
+        partnersLeft.add(n);
+        n.outer.forEach(this::markPartnersLeft);
+    }
+
     private Group group(BranchNode n) {
         List<BranchNode> right = new ArrayList<>();
         List<BranchNode> left = new ArrayList<>();
         for (int i = 0; i < n.partners.size(); i++) {
-            (i % 2 == 0 ? right : left).add(n.partners.get(i));
+            (partnerOnRight(n, i) ? right : left).add(n.partners.get(i));
         }
         double[] extra = new double[n.partners.size() + 1];     // by box index, filled below
         List<BranchNode> boxes = new ArrayList<>(left.reversed());
@@ -990,8 +1130,8 @@ public final class GenerationLayout {
             // b's partner on the right, or a's partner on the left, can move outwards
             int pb = partnerIndex(n, b.family());
             int pa = partnerIndex(n, a.family());
-            int move = pb >= 0 && pb % 2 == 0 && movable(n, pb) ? pb
-                    : pa >= 0 && pa % 2 == 1 && movable(n, pa) ? pa : -1;
+            int move = pb >= 0 && partnerOnRight(n, pb) && movable(n, pb) ? pb
+                    : pa >= 0 && !partnerOnRight(n, pa) && movable(n, pa) ? pa : -1;
             if (move >= 0) {
                 n.extraGap[move] += 2 * missing;       // the seal sits in the middle of the gap
                 return true;
@@ -1204,9 +1344,11 @@ public final class GenerationLayout {
     /**
      * One line per family: from the couple (or the single parent) down to a horizontal bar, and from
      * there down to each child of that family.
+     *
+     * @param turned the chart is turned upside down afterwards (not when it hangs below another chart)
      */
     private static List<Path2D> descendantLinks(BranchNode n, Map<BranchNode, Couple> byPartner, double mid,
-                                                 boolean curved) {
+                                                 boolean curved, boolean turned) {
         Map<Family, List<BranchNode>> families = new LinkedHashMap<>();
         for (BranchNode c : n.outer) {
             families.computeIfAbsent(c.parentFamily, f -> new ArrayList<>()).add(c);
@@ -1218,8 +1360,9 @@ public final class GenerationLayout {
             double sx = couple != null ? couple.x() : n.x;
             double sy = couple != null ? couple.y() : n.y + n.height / 2;
             // the chart is turned upside down later (see mirror), but the seal of partners standing close
-            // stays at their lower edge: the line starts there and runs behind (or between) the boxes
-            double seal = couple != null && couple.glued() ? 2 * n.y - sy : sy;
+            // stays at their lower edge: the line starts there and runs behind (or between) the boxes. Hanging
+            // below another chart, it is not turned: the seal is at the lower edge already, towards the children
+            double seal = turned && couple != null && couple.glued() ? 2 * n.y - sy : sy;
             if (curved) {
                 Path2D.Double p = new Path2D.Double();
                 for (BranchNode c : e.getValue()) {

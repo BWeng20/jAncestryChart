@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <!-- invisible frame: the icon is sized by its shapes, so this keeps it 20 x 20 -->
+  <rect x="0" y="0" width="20" height="20" fill="none" stroke="none"/>
+  <!-- four corners: the whole chart in the window -->
+  <path d="M3 7.5 L3 3 L7.5 3 M12.5 3 L17 3 L17 7.5 M17 12.5 L17 17 L12.5 17 M7.5 17 L3 17 L3 12.5" fill="none" stroke="#6b4f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

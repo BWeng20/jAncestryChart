@@ -29,7 +29,11 @@ import java.util.Random;
  * </ul>
  *
  * <p><b>Width.</b> The half-width tapers from the base to the box as {@code (base·(1−t)^0.85 + tip·t) / 2}
- * and keeps the tip's width through the box; at the foot of the whole tree a flare is added.
+ * and keeps the tip's width through the box; at the foot of the whole tree a flare is added. A bough that tapers
+ * on inside the box ({@link Bough#taperInBox()}) reaches the tip's width only at the fork in the box. A thin
+ * side bough (low dominance) does not narrow from the trunk's width like a cone: it sheds the trunk's width
+ * while it still runs inside the trunk, leaves it about as thick as itself and tapers gently from there on
+ * ({@link #sideHalfWidth}).
  *
  * <p><b>Growth</b> ({@link Growth}): a sideways sway, irregular thickness and a branch collar, all from
  * smooth waves seeded with the person's id. They are zero where the bough still overlaps its trunk and fade out smoothly
@@ -39,6 +43,11 @@ final class TrunkShapes {
 
     /** Taper exponent: a little fuller than linear near the base. */
     static final double TAPER_POWER = 0.85;
+    /**
+     * A thin side bough, where it leaves the trunk, is this much wider than at its tip (a share of the tip's
+     * width); see {@link #sideHalfWidth}.
+     */
+    static final double SIDE_TAPER = 0.6;
     /** Part of the bough (from the base) that flares at the foot of the tree, at least. */
     static final double FLARE_LENGTH = 0.15;
     /** How much the flare adds to the half-width at the very base, as a share of the base width. */
@@ -60,6 +69,10 @@ final class TrunkShapes {
      * of the edge, not of the box's side, and swings out only above it.
      */
     static final double MAX_EXIT = Math.toRadians(30);
+    /** The steepest slant (from upright) at which a {@link Bough#swung() swung} bough ends. */
+    static final double SWUNG_END = Math.toRadians(35);
+    /** Points along a swung bough's curve. */
+    private static final int SWUNG_SAMPLES = 64;
     /** Points along the arc between two boxes (the spline runs through them), and steps to integrate it. */
     static final int BRIDGE_POINTS = 16;
     private static final int BRIDGE_STEPS = 128;
@@ -99,10 +112,30 @@ final class TrunkShapes {
      * @param maxLean    how far from the box's centre the wood may enter (stays inside the box)
      * @param dominance  1 for the thickest bough of the base, less for thinner ones
      * @param seed       for the person's irregularities
+     * @param taperInBox the bough (if it goes on {@code through} the box) tapers on inside the box and reaches the
+     *                   tip's width only at {@code (exitX, exitY)}, not where it reaches the box
+     * @param swung      the bough is one smooth curve from the fork to {@code (exitX, exitY)} ({@link #swung}),
+     *                   not a spline through control points; for the other way hanging below a chart
      */
     record Bough(double bx, double by, double baseWidth, boolean foot, double baseTop, double topRoom,
                  double tx, double entryY, double tipWidth, boolean through, double exitX, double exitY,
-                 double maxLean, double dominance, long seed) {
+                 double maxLean, double dominance, long seed, boolean taperInBox, boolean swung) {
+
+        /** A bough drawn as a spline through control points. */
+        Bough(double bx, double by, double baseWidth, boolean foot, double baseTop, double topRoom,
+              double tx, double entryY, double tipWidth, boolean through, double exitX, double exitY,
+              double maxLean, double dominance, long seed, boolean taperInBox) {
+            this(bx, by, baseWidth, foot, baseTop, topRoom, tx, entryY, tipWidth, through, exitX, exitY, maxLean,
+                    dominance, seed, taperInBox, false);
+        }
+
+        /** A bough that has the tip's width from where it reaches the box on. */
+        Bough(double bx, double by, double baseWidth, boolean foot, double baseTop, double topRoom,
+              double tx, double entryY, double tipWidth, boolean through, double exitX, double exitY,
+              double maxLean, double dominance, long seed) {
+            this(bx, by, baseWidth, foot, baseTop, topRoom, tx, entryY, tipWidth, through, exitX, exitY, maxLean,
+                    dominance, seed, false);
+        }
     }
 
     /** The limb of a bough. */
@@ -115,6 +148,9 @@ final class TrunkShapes {
         double entryX = b.tx() + lean;
         double way = entryX - b.bx();
         double dominance = Math.max(0, Math.min(1, b.dominance()));
+        if (b.swung() && b.through()) {
+            return finish(b, growth, swung(b), height, sEntry, 0, dominance);
+        }
 
         // at the foot of the tree the boughs rise together as an upright trunk first; the dominant one stays
         // with it longer
@@ -189,6 +225,46 @@ final class TrunkShapes {
         // upright at both ends, so the pieces join without a kink
         List<double[]> spine = monotoneCubic(toArray(s), toArray(v), SAMPLES_PER_SEGMENT, 0, 0);
         return finish(b, growth, spine, height, sEntry, s1, dominance);
+    }
+
+    /**
+     * The spine {@code {s, x}} of a {@link Bough#swung() swung} bough: one cubic B&eacute;zier curve from the fork
+     * {@code (bx, by)} to {@code (exitX, exitY)}, finely sampled. It leaves the fork straight along the wood, with
+     * a long handle, so the boughs of a fork leave it together, as one stem, and part gradually; it ends at a
+     * slant of at most {@link #SWUNG_END} (and no more than the way itself slants), so it runs into the next box
+     * at a slant. In between it bends evenly, without kinks.
+     */
+    static List<double[]> swung(Bough b) {
+        double x0 = b.bx();
+        double y0 = b.by();
+        double x3 = b.exitX();
+        double y3 = b.exitY();
+        double dy = y3 - y0;
+        double rise = Math.abs(dy);
+        double dir = Math.signum(dy);
+        double dx = x3 - x0;
+        double slant = Math.min(SWUNG_END, Math.atan2(Math.abs(dx), rise));
+        double cos = Math.cos(slant);
+        // the handles keep the curve moving on in the same vertical direction (so it is a function x(y))
+        double h3 = Math.min(0.4 * Math.hypot(dx, dy), 0.5 * rise / Math.max(1e-9, cos));
+        double h0 = Math.min(0.5 * rise, rise - cos * h3);
+        double x1 = x0;
+        double y1 = y0 + dir * h0;
+        double x2 = x3 - Math.signum(dx) * Math.sin(slant) * h3;
+        double y2 = y3 - dir * cos * h3;
+        List<double[]> spine = new ArrayList<>(SWUNG_SAMPLES + 1);
+        for (int i = 0; i <= SWUNG_SAMPLES; i++) {
+            double t = (double) i / SWUNG_SAMPLES;
+            double u = 1 - t;
+            double a = u * u * u;
+            double c1 = 3 * u * u * t;
+            double c2 = 3 * u * t * t;
+            double d = t * t * t;
+            double x = a * x0 + c1 * x1 + c2 * x2 + d * x3;
+            double y = a * y0 + c1 * y1 + c2 * y2 + d * y3;
+            spine.add(new double[] {rise == 0 ? t : (y - y0) / dy, x});
+        }
+        return spine;
     }
 
     /**
@@ -285,6 +361,8 @@ final class TrunkShapes {
             }
         }
         double begin = Math.min(Math.max(s1, free), 0.5 * sEntry);
+        // where the bough has reached the tip's width: at the box, or (tapering on inside it) at the fork in it
+        double tipFrom = b.taperInBox() && b.through() ? 1 : sEntry;
         // the flare at the foot reaches about one and a half times the trunk's width up (however long the way
         // to the parents is), so it swells gently; with roots below the box the foot is there, not here
         boolean flare = b.foot() && growth.rootLength() <= 0;
@@ -299,8 +377,16 @@ final class TrunkShapes {
             double fade = Math.pow(Math.sin(Math.PI * u), 2);          // 0 with zero slope at both ends
             x[i] = spine.get(i)[1] + amplitude * fade * sway.at(u);
             y[i] = b.by() + si * height;
-            double t = Math.min(1, si / sEntry);
+            double t = Math.min(1, si / tipFrom);
             double h = halfWidth(t, b.baseWidth(), b.tipWidth(), flare, flareLength);
+            if (dominance < 1) {
+                // a thin bough sheds the trunk's width while it still runs inside the trunk and leaves it as
+                // thick as itself, tapering gently from there on; the thinner, the more so
+                double side = sideHalfWidth(t, si / Math.max(1e-9, free), b.baseWidth(), b.tipWidth());
+                double plain = halfWidth(t, b.baseWidth(), b.tipWidth(), false);
+                double w = 1 - dominance * dominance;
+                h += w * (side - plain);
+            }
             h *= 1 + growth.irregularity() * IRREGULARITY * fade * thickness.at(u);
             // the collar swells where the bough leaves the trunk; it grows from nothing at the fork itself,
             // so the bough still starts exactly as wide as the trunk
@@ -413,6 +499,19 @@ final class TrunkShapes {
             half += f * f * baseWidth * FLARE;
         }
         return half;
+    }
+
+    /**
+     * Half the width of a thin side bough at {@code t} (0 at the base, 1 at the tip): its own width, a little
+     * more towards the base ({@link #SIDE_TAPER}), plus what it has of the trunk's width at the base. That share
+     * is gone at {@code inTrunk} 1, where the bough leaves the trunk (0 at the base), so it shows as a bough of
+     * its own, not as a cone narrowing from the trunk's width.
+     */
+    static double sideHalfWidth(double t, double inTrunk, double baseWidth, double tipWidth) {
+        double own0 = Math.min(baseWidth, tipWidth * (1 + SIDE_TAPER));
+        double own = Math.min(own0, tipWidth * (1 + SIDE_TAPER * (1 - t)));
+        double rest = Math.max(0, 1 - inTrunk);
+        return 0.5 * (own + (baseWidth - own0) * rest * rest);
     }
 
     /**

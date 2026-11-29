@@ -1,10 +1,15 @@
-Aufruf: java -jar jAncestryChart.jar [Optionen] [datei.ged]
+Aufruf: java -jar jAncestryChart.jar [Optionen] [datei.ged | projekt.jacp]
 
   datei.ged             GEDCOM-7-Datei, die geöffnet wird
+  projekt.jacp          Projekt, das geöffnet wird (im Fenster mit Datei > Projekt speichern
+                        gesichert); angegebene Optionen gehen seinen Einstellungen vor
   --root <id|name>      Person, um die es in der Tafel geht, z. B. I5 oder "Brigitte Klapper"
                         (Standard: die Person mit den meisten bekannten Vorfahren)
   --mode <art>          ancestors (Vorfahren, Standard) oder descendants (Nachkommen)
   --generations <n>     wie viele Generationen gezeigt werden (Standard 8)
+  --opposite <n>        wie viele Generationen in der Gegenrichtung statt der Wurzeln
+                        unter der Person hängen: Nachfahren in der Vorfahrentafel,
+                        Vorfahren in der Nachfahrentafel (Standard 0: keine)
   --spacing <0.5..3>    Abstand zwischen den Generationen und Nachbarn (Standard 1)
   --compact-from <n>    schmale, hochkant stehende Kästen ab Generation n
                         (Standard 4)
@@ -32,12 +37,27 @@ Aufruf: java -jar jAncestryChart.jar [Optionen] [datei.ged]
   --no-boxes            nur den Baum zeichnen, ohne die Kästen der Personen
   --emphasis <teil>     welcher Teil der Namen groß gezeigt wird:
                         surname (Nachname, Standard) oder given (Vornamen)
+  --given-size <pt>     Vornamen: Größe in Punkt, 6..30 (11)
+  --given-style <stil>  Vornamen: normal, bold, italic oder bold-italic (normal)
+  --surname-size <pt>   Nachname: Größe in Punkt (15)
+  --surname-style <stil>
+                        Nachname: Schnitt (bold)
+  --dates-size <pt>     Lebensdaten: Größe in Punkt (10.5)
+  --dates-style <stil>  Lebensdaten: Schnitt (normal)
   --seal <form>         wie die Hochzeitssiegel das Datum zeigen: two-lines
                         (unter den Ringen, Standard) oder one-line (daneben)
   --sway <0..1>         Stamm-Linien: unregelmäßige seitliche Welle der Äste (0.5)
   --irregularity <0..1> Stamm-Linien: unregelmäßige Dicke der Äste (0.4)
   --collar <0..1>       Stamm-Linien: Verdickung, wo dünne Äste abgehen (0.5)
   --foliage <0..1>      Stamm-Linien: Zweige und Blätter, wo der Baum endet (0.6)
+  --density <0..1>      Stamm-Linien: wie dicht das Laubwerk ist (0.3; 0: locker)
+  --no-crown-fill       Stamm-Linien: nur die Blätter an den Zweigen (zum Vergleichen)
+  --crown-width <0..1>  Stamm-Linien: wie breit die Kronen ausladen, unabhängig von ihrer
+                        Höhe (0.5: wie gewachsen)
+  --wind <0..1>         Stamm-Linien: einzelne Blätter wehen um den Baum (0: keine)
+  --light <0..1>        Stamm-Linien: von wo das Licht auf das Laubwerk fällt, gleich
+                        für die ganze Tafel: 0 links, 0.5 oben, 1 rechts (0.25)
+  --no-uniform-light    Stamm-Linien: jede Krone von oben beleuchten (im Fächer von außen)
   --shoots <0..1>       Stamm-Linien: wie viele Triebe in freien Raum wachsen (0.5)
   --shoot-length <0..1> Stamm-Linien: wie lang die Triebe werden dürfen (0.5)
   --root-width <0..1>   Stamm-Linien: wie weit sich die Wurzeln unter der
